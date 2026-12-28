@@ -15,7 +15,14 @@ for (const name of ["components.js", "main.js", "location-picker.js", "job-types
   await cp(new URL(`../scripts/${name}`, import.meta.url), new URL(`scripts/${name}`, output));
 }
 
-// Ship PWA assets while preserving the owner-supplied logo.\nawait cp(new URL("../public/manifest.webmanifest", import.meta.url), new URL("manifest.webmanifest", output));\nawait cp(new URL("../public/service-worker.js", import.meta.url), new URL("service-worker.js", output));\nawait cp(new URL("../public/offline.html", import.meta.url), new URL("offline.html", output));\nawait cp(new URL("../public/icons/", import.meta.url), new URL("icons/", output), { recursive: true });\nawait cp(new URL("../scripts/pwa.js", import.meta.url), new URL("scripts/pwa.js", output));\n\n// Ship the bundled country list and its required license notice with the static app.
+// Ship PWA assets while preserving the owner-supplied logo.
+await cp(new URL("../public/manifest.webmanifest", import.meta.url), new URL("manifest.webmanifest", output));
+await cp(new URL("../public/service-worker.js", import.meta.url), new URL("service-worker.js", output));
+await cp(new URL("../public/offline.html", import.meta.url), new URL("offline.html", output));
+await cp(new URL("../public/icons/", import.meta.url), new URL("icons/", output), { recursive: true });
+await cp(new URL("../scripts/pwa.js", import.meta.url), new URL("scripts/pwa.js", output));
+
+// Ship the bundled country list and its required license notice with the static app.
 await cp(new URL("../public/data/", import.meta.url), new URL("data/", output), { recursive: true });
 
 // Serve the official owner-supplied PNG at the site root.
