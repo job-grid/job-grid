@@ -43,6 +43,31 @@ test("staff session route returns only verified staff roles", async () => {
   });
 });
 
+
+test("reuses auth dependencies for repeated requests in the same Worker environment", async () => {
+  let factoryCalls = 0;
+  let authorizeCalls = 0;
+  const handler = createWorker({
+    createAuth: () => {
+      factoryCalls++;
+      return {
+        authorize: async () => {
+          authorizeCalls++;
+          return { allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer"] };
+        }
+      };
+    }
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await handler.fetch(
+      new Request("https://manager-api.example.test/api/staff/session"), env,
+    );
+    assert.equal(response.status, 200);
+  }
+  assert.equal(factoryCalls, 1);
+  assert.equal(authorizeCalls, 2);
+});
+
 test("staff session denies valid identities without the route capability", async () => {
   const handler = createWorker({
     createAuth: () => ({
