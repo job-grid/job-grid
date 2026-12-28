@@ -40,6 +40,36 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [ ] Obtain explicit approval for production cutover.
 - [ ] Cut over and retain AppDeploy rollback access until post-cutover reconciliation succeeds.
 
+
+## Verified Job-Grid Supabase target (read-only audit, 2026-12-28)
+- Project ID: `tnrdovdhlwitjzecduxa`; active/healthy; PostgreSQL 17; region Europe West.
+- Existing database contains the public catalogue and recruitment workflows; reuse is preferred over introducing a second database.
+- Five active Edge Functions inspected: `staff-jobs`, `job-submissions`, `submit-application`, `staff-job-submissions`, and `staff-applications`.
+- Staff Edge Functions verify the Supabase access token with Auth and read `staff_roles` server-side. Existing role labels include `reviewer`, `publisher`, `system_admin`, and `auditor` (the full source also has a narrower role set for some endpoints). Preserve per-action authorization; do not collapse roles into a single staff boolean.
+- Public submission endpoints perform input validation, origin checks and rate limiting where implemented. Keep abuse protections and honeypot behavior.
+- Candidate CV bucket: `candidate-cvs`; private (`public=false`); 5 MiB file limit. CV access in `staff-applications` is reviewer/system-admin restricted, uses a 60-second signed URL, and writes an audit event before returning the URL.
+- Auth user count observed: 3. Staff-role rows observed: 2 reviewers and 1 system_admin. These are live counts, not a complete identity export.
+- Storage policy inspection returned no rows for the inspected storage/public tables. This does not prove every access path; current Edge Functions use the service role. Do not add broad client policies.
+- A code-path concern: `staff-applications` status changes return success even if the subsequent audit-log insert fails. The migration should make status update + audit event atomic (prefer a narrowly scoped database RPC/transaction) and test it.
+- `staff-jobs` draft creation and vacancy transitions already use database RPCs for atomic audit behavior. Reuse those invariants.
+- Existing candidate application function accepts PDF/DOC/DOCX up to 5 MiB and removes the uploaded CV if the application insert fails. Preserve this cleanup behavior.
+
+## Revised target architecture
+- Keep Supabase Auth, PostgreSQL and the private `candidate-cvs` bucket as the system of record initially; do not move CVs to R2 unless a measured need and verified migration plan justify it.
+- Host the Manager UI on the existing Cloudflare Pages site/repository.
+- Put privileged manager operations behind Cloudflare Worker routes or retained Supabase Edge Functions during a staged transition. Do not expose service-role keys in the browser or GitHub.
+- Reuse current staff role checks and RPCs. Prefer retaining the existing Edge Functions until equivalent Worker routes have parity tests; avoid a risky all-at-once backend rewrite.
+- Reconcile AppDeploy Manager data separately. The Supabase project is the public Job-Grid backend and is not proof that AppDeploy Manager records, users, files or AI settings have already been migrated.
+
+## Updated audit checklist
+- [x] Identify the target Supabase project and verify it is healthy.
+- [x] Inspect the five active Supabase Edge Functions and their authentication/authorization behavior.
+- [x] Confirm private CV bucket configuration and current staff identity/role counts.
+- [ ] Complete AppDeploy Manager route, data model, AI, storage, invitation and realtime dependency inventory.
+- [ ] Inspect Cloudflare Pages/Workers bindings, routes and deployment workflow.
+- [ ] Build the manager UI and API compatibility layer on this branch.
+- [ ] Add parity tests for all roles, audit failures, CV access, and submission protections.
+
 ## Important unresolved dependencies
 - AppDeploy data export capability and a verified export of existing production records/CV objects have not yet been established.
 - AppDeploy account/auth identities and staff-role migration require a secure identity-mapping plan; passwords must never be exported.
