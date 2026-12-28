@@ -13,8 +13,17 @@ const staffSubmissionPage = await readFile(new URL("../staff-job-submissions.htm
 const submissionTableMigration = await readFile(new URL("../supabase/migrations/20261021150000_create_private_job_submissions.sql", import.meta.url), "utf8");
 const submissionReviewMigration = await readFile(new URL("../supabase/migrations/20261021170000_atomic_job_submission_review.sql", import.meta.url), "utf8");
 const staffSubmissionFunction = await readFile(new URL("../supabase/functions/staff-job-submissions/index.ts", import.meta.url), "utf8");
-const pwaManifest = await readFile(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");\nconst pwaWorker = await readFile(new URL("../public/service-worker.js", import.meta.url), "utf8");\nconst pwaClient = await readFile(new URL("./pwa.js", import.meta.url), "utf8");\nconst checks = [
-  [html.includes('<html lang="en">'), "HTML language is declared"],\n  [pwaManifest.includes('"display": "standalone"') && pwaManifest.includes('"theme_color": "#004ef5"'), "PWA manifest declares standalone mode and official brand colour"],\n  [pwaManifest.includes("job-grid-maskable-512.svg") && pwaManifest.includes("job-grid-192.svg"), "PWA manifest includes standard and maskable app icons"],\n  [pwaWorker.includes('request.mode === "navigate"') && pwaWorker.includes('caches.match("/offline.html")'), "Service worker provides a safe offline navigation fallback"],\n  [pwaWorker.includes('request.method !== "GET"') && pwaWorker.includes("/(api|auth|payments|identity|uploads|staff|account)"), "Service worker excludes non-GET and sensitive routes from caching"],\n  [pwaClient.includes("beforeinstallprompt") && pwaClient.includes("navigator.serviceWorker.register"), "PWA client handles installation and service-worker registration"],\n  [build.includes("manifest.webmanifest") && build.includes("service-worker.js") && build.includes("addPwaMetadata"), "Production build ships PWA assets and injects metadata into generated pages"],
+const pwaManifest = await readFile(new URL("../public/manifest.webmanifest", import.meta.url), "utf8");
+const pwaWorker = await readFile(new URL("../public/service-worker.js", import.meta.url), "utf8");
+const pwaClient = await readFile(new URL("./pwa.js", import.meta.url), "utf8");
+const checks = [
+  [html.includes('<html lang="en">'), "HTML language is declared"],
+  [pwaManifest.includes('"display": "standalone"') && pwaManifest.includes('"theme_color": "#004ef5"'), "PWA manifest declares standalone mode and official brand colour"],
+  [pwaManifest.includes("job-grid-maskable-512.svg") && pwaManifest.includes("job-grid-192.svg"), "PWA manifest includes standard and maskable app icons"],
+  [pwaWorker.includes('request.mode === "navigate"') && pwaWorker.includes('caches.match("/offline.html")'), "Service worker provides a safe offline navigation fallback"],
+  [pwaWorker.includes('request.method !== "GET"') && pwaWorker.includes("/(api|auth|payments|identity|uploads|staff|account)"), "Service worker excludes non-GET and sensitive routes from caching"],
+  [pwaClient.includes("beforeinstallprompt") && pwaClient.includes("navigator.serviceWorker.register"), "PWA client handles installation and service-worker registration"],
+  [build.includes("manifest.webmanifest") && build.includes("service-worker.js") && build.includes("addPwaMetadata"), "Production build ships PWA assets and injects metadata into generated pages"],
   [html.includes('href="#main"'), "Skip navigation link exists"],
   [html.includes('id="main"'), "Main landmark exists"],
   [html.includes('name="description"'), "Page description metadata exists"],
