@@ -29,3 +29,13 @@
 - The adapter is not wired into `manager-api/src/index.js`, has no configured secret, and has not contacted Supabase. No production query, role change, policy, RPC, migration or database permission change was made.
 - GitHub Actions run for commit `077abbce909204009a119c7e52458ab7266ba54f` is pending at the time of this update; do not treat the new adapter tests as passed until the run completes.
 - Documentation reviewed: Supabase guide “Migrating to publishable and secret API keys” (https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys).
+
+
+## Composed Manager request authorization (2026-12-28)
+
+- Added `manager-api/src/manager-auth.js` to compose strict Bearer parsing, asymmetric JWT verification through the trusted JWKS resolver, and the trusted staff-role capability check.
+- Route code must supply the required capability as a server-side constant. Browser-supplied role metadata and requested role names do not grant access.
+- Missing configuration, malformed credentials, invalid JWT/JWKS, role lookup failures and unknown roles all deny access.
+- Added synthetic end-to-end tests with generated test keys, fictional identities and mock role records.
+- This is a tested authorization helper only. It is not connected to Worker routes or live Supabase. No secrets, production data, database changes or deployments were involved.
+- GitHub Actions for the latest helper/test commits must complete successfully before this layer is considered validated.
