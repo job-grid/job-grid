@@ -3,6 +3,11 @@ import { createManagerAuthFromEnv } from "./manager-auth-env.js";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
+  // Reuse auth dependencies for the lifetime of this Worker isolate and env
+  // binding object. A new env object (including after a binding rotation) gets
+  // a fresh resolver and role-store configuration.
+  const authByEnv = new WeakMap();
+
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
@@ -24,7 +29,11 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
 
         let auth;
         try {
-          auth = createAuth(env);
+          auth = authByEnv.get(env);
+          if (!auth) {
+            auth = createAuth(env);
+            authByEnv.set(env, auth);
+          }
         } catch {
           return Response.json({ error: "manager_auth_not_configured" }, {
             status: 503, headers: NO_STORE
