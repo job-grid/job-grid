@@ -103,3 +103,18 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - Before implementation, define a dedicated Manager API boundary and authentication model. Reuse the existing Job-Grid Supabase project where appropriate, while preserving the separate AppDeploy Manager dataset until export and reconciliation are proven.
 - Prefer a dedicated Worker with narrowly scoped Supabase server-side credentials stored as Cloudflare secrets, or a deliberate Pages Functions design if it better fits repository routing. Never expose service-role credentials to browser code.
 - Keep the Manager route isolated from the public site and ensure preview builds can test it without touching production data or production secrets.
+
+
+## Authentication and authorization design decision (2026-12-28)
+- The existing public-site staff pages already use Supabase Auth password sign-in from the browser with the publishable key, then send the user's access token as a Bearer token to JWT-protected Supabase Edge Functions. The functions perform the actual staff-role check server-side.
+- This is the strongest existing identity foundation for the new Manager; do not create a second password store or migrate passwords out of AppDeploy.
+- The Manager should authenticate with the existing Job-Grid Supabase Auth project, then call server-side endpoints that validate the Supabase JWT and query staff_roles for the exact required action. A browser-visible publishable key is acceptable; service-role credentials must remain in Worker/Edge Function secrets only.
+- Do not assume AppDeploy roles staff/admin automatically map to Supabase reviewer/publisher/system_admin/auditor. These role sets have different names and likely different permissions. Until the owner approves an identity/role mapping, Manager access must fail closed rather than grant admin privileges based only on a valid login.
+- Existing staff.js is a concrete reference implementation for sign-in, token handling, sign-out, session refresh and secure function calls. Reuse its security pattern, not its candidate-review UI or role assumptions.
+- Proposed staged authentication: (1) Supabase Auth login; (2) server validates JWT; (3) server loads staff role and active status; (4) route checks action-specific capability; (5) every sensitive CV access and state-changing action writes an audit event; (6) client never receives service-role credentials.
+- Existing AppDeploy admin invitation workflow cannot be declared migrated until invited identities and outstanding invitations are reconciled. Do not invite, create, disable or delete production users as part of this code-only design step.
+
+## Preview verification
+- Cloudflare Pages preview for commit 3ce82bbf completed successfully (build and deploy stages both success).
+- Preview URL: https://38a1ac0a.job-grid-dpe.pages.dev
+- This preview contains the public site at the current migration branch state; it is not yet a working Manager replacement. No production environment was touched.
