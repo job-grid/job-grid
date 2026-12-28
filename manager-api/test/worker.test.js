@@ -78,3 +78,68 @@ test("unknown paths do not expose implementation details", async () => {
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "not_found" });
 });
+
+
+test("real route composition verifies a synthetic JWT and trusted role lookup", async () => {
+  const { webcrypto } = await import("node:crypto");
+  const { createManagerAuthFromEnv } = await import("../src/manager-auth-env.js");
+  const pair = await webcrypto.subtle.generateKey({
+    name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
+  }, true, ["sign", "verify"]);
+  const jwk = await webcrypto.subtle.exportKey("jwk", pair.publicKey);
+  jwk.kid = "synthetic-manager-test-key";
+  jwk.use = "sig";
+  jwk.alg = "RS256";
+
+  const issuer = "https://tnrdovdhlwitjzecduxa.supabase.co/auth/v1";
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "RS256", typ: "JWT", kid: jwk.kid });
+  const claims = encode({
+    iss: issuer, aud: "authenticated", sub: "fictional-staff-user",
+    iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300,
+  });
+  const signingInput = `${header}.${claims}`;
+  const signature = await webcrypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(signingInput),
+  );
+  const token = `${signingInput}.${Buffer.from(signature).toString("base64url")}`;
+  const calls = [];
+
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url).endsWith("/auth/v1/.well-known/jwks.json")) {
+      return new Response(JSON.stringify({ keys: [jwk] }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    if (String(url).includes("/rest/v1/staff_roles")) {
+      assert.equal(options.method, "GET");
+      assert.equal(options.headers.apikey, "sb_secret_synthetic_test_key");
+      assert.match(String(url), /user_id=eq\.fictional-staff-user/);
+      return new Response(JSON.stringify([{ role: "reviewer" }]), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error("unexpected_synthetic_fetch_target");
+  };
+
+  const handler = createWorker({
+    createAuth: workerEnv => createManagerAuthFromEnv(workerEnv, { fetchImpl }),
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    {
+      SUPABASE_URL: "https://tnrdovdhlwitjzecduxa.supabase.co",
+      SUPABASE_SECRET_KEY: "sb_secret_synthetic_test_key",
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    authenticated: true, staff: true, roles: ["reviewer"],
+  });
+  assert.equal(calls.length, 2);
+});
