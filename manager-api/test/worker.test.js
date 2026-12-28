@@ -84,6 +84,26 @@ test("staff session denies valid identities without the route capability", async
   assert.deepEqual(await response.json(), { error: "staff_access_denied" });
 });
 
+
+test("staff session fails closed when the auth dependency throws", async () => {
+  const handler = createWorker({
+    createAuth: () => ({
+      authorize: async () => { throw new Error("synthetic_upstream_secret_detail"); }
+    })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      headers: { origin: "https://jobs-grid.co.ke" }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://jobs-grid.co.ke");
+  assert.deepEqual(await response.json(), { error: "manager_auth_unavailable" });
+  assert.doesNotMatch(await response.clone().text(), /synthetic_upstream_secret_detail/);
+});
+
 test("staff session route is read-only", async () => {
   const response = await worker.fetch(
     new Request("https://manager-api.example.test/api/staff/session", { method: "POST" }), env,
