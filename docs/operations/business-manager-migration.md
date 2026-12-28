@@ -379,3 +379,14 @@ Cloudflare references:
 - https://developers.cloudflare.com/workers/configuration/environment-variables/
 - https://developers.cloudflare.com/workers/previews/
 - https://developers.cloudflare.com/pages/functions/bindings/
+
+
+## Owner approval and Worker bootstrap (2026-12-28)
+
+- [x] Owner explicitly approved the dedicated Cloudflare Worker runtime.
+- [x] Added a minimal Worker entry point at `manager-api/src/index.js`.
+- [x] Added Node test cases at `manager-api/test/worker.test.js` for health response, fail-closed API behavior and generic 404 handling.
+- The bootstrap intentionally has **no database bindings, secrets, Supabase calls, authentication bypass, applicant access, or write operations**. All Manager API routes return HTTP 503 until the isolated staging environment and reviewed authentication/capability adapters are ready.
+- The bootstrap has not been deployed. No Cloudflare Worker resource, route, custom domain, DNS record, secret, Pages setting, production database object, or AppDeploy source setting was created or changed.
+- Test files have been committed, but test execution and CI evidence are still pending.
+- The owner's runtime approval does not approve paid resources, production credentials, production deployment, or traffic cutover. Those remain separate gates.
