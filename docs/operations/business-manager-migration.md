@@ -211,3 +211,52 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [ ] Owner selects and approves an isolated staging destination and any associated cost.
 - [ ] Verify backup/retention and private storage controls for that destination.
 - [ ] Only then prepare a staging-only schema migration and synthetic-data validation.
+
+
+## AppDeploy API and feature-parity matrix (source snapshot 1798393324617; read-only review, 2026-12-28)
+
+| Source route / capability | Source access rule | Required replacement behavior | Current migration status |
+|---|---|---|---|
+| `GET /api/health` | Public health response | Worker/API health check without exposing configuration | Not implemented |
+| `GET /api/public/jobs` | Public; returns active, unexpired jobs | Preserve public filtering and pagination; do not publish unreviewed imported jobs | Not implemented |
+| `POST /api/public/applications` | Public; validates applicant fields, job state, CV MIME/extension and 1 MiB limit | Preserve abuse protections, private CV upload, application-to-job linkage, and delete uploaded CV if record creation fails | Not implemented |
+| `GET /api/records` | Authenticated AppDeploy `staff` | Destination server must verify Supabase JWT and a specifically approved capability; paginate all records | Not implemented |
+| `POST /api/records` | Authenticated AppDeploy `staff` | Validate allowed record type and fields server-side; preserve timestamps and source-ID mapping | Not implemented |
+| `PUT /api/records/:id` | Authenticated AppDeploy `staff` | Narrow update validation, ownership/capability checks, audit state changes | Not implemented |
+| `DELETE /api/records/:id` | Authenticated AppDeploy `staff` | Explicit delete capability, soft-delete/retention decision, and audit record; do not silently hard-delete migrated history | Not implemented |
+| `GET /api/team` | AppDeploy `admin` only | Do not expose team directory until identity/role mapping is approved | Blocked on owner role mapping |
+| `POST /api/team/invite` | AppDeploy `admin`; roles `staff` or `admin` | Re-invite through approved destination identity provider; never copy invitation tokens | Blocked on owner role mapping |
+| `POST /api/team/join` | Authenticated user with invitation code | Use destination invitation flow; never migrate invitation codes or password credentials | Blocked on identity reconciliation |
+| `GET /api/applications/:id/cv` | Authenticated AppDeploy `staff` | Authorized reviewer-only access, short-lived signed URL, audit event must succeed before URL is returned | Not implemented; parity must be stricter than source |
+| `GET /api/applications/:id/cv-content` | Authenticated AppDeploy `staff`; returns base64 CV bytes | Do not reproduce this broad base64 response; use short-lived authorized download only | Intentionally not carried forward |
+| `POST /api/applications/:id/screen` | Authenticated AppDeploy `staff`; requires linked job and CV text | Advisory-only, job-evidence-based screening; exclude protected/personal traits; never automate hiring decisions; store audit metadata | Not implemented |
+| `POST /api/jobs/generate-advert` | Authenticated AppDeploy `staff` | Draft-only generation grounded in supplied notes; no invented employer/pay/qualifications/contact details | Not implemented |
+| `POST /api/recruitment/report` | Authenticated AppDeploy `staff` | Aggregate-only reporting with complete pagination and explicit coverage; never send applicant-level personal data to AI | Not implemented |
+
+### Source-code issues and replacement requirements
+- The source public job list reads only the first 100 records and does not expose a continuation token. The Manager records list also reads one page of 100 and returns a next token, but the frontend code must be checked to confirm whether it follows that token. The report intentionally reports one-page coverage. Replacement list/report APIs must paginate completely or clearly mark partial coverage.
+- Source record update accepts a record type and title, but the backend patch shown updates only common fields and job/payment fields. It does not implement type-specific employer, application, campaign or payment business workflows beyond generic record storage. Preserve only the real behavior; do not infer additional workflows from section labels.
+- Source record deletion is a direct hard delete. Migration must not repeat that behavior for imported applicant/payment history without an explicit retention and audit decision.
+- Source CV signed-URL route has no visible audit write in the inspected source. The destination must require a successful audit event before releasing a signed URL, matching the stronger existing Job-Grid staff-applications behavior.
+- Source CV content route returns full base64 content. Do not carry this route into the new API; browser-side extraction should use a tightly scoped authorized download path and avoid unnecessary copies.
+- Source AI screening stores its structured result on the application record. The new design must preserve provenance (reviewer, time, model/provider version where available) and human-review safeguards; no automated rejection/selection.
+- Source report and public list pagination limitations are source behaviors, not acceptable migration guarantees. All export/import and destination analytics must independently verify complete page traversal.
+- AppDeploy `staff/admin` roles do not map automatically to the Supabase Job-Grid roles. A valid Supabase login alone must not grant Manager access. Fail closed until each person and action-specific capability is explicitly approved.
+
+### Implementation sequence
+1. Build a route contract and schema validation tests using synthetic records only.
+2. Build the authentication adapter around existing Supabase Auth JWT verification and the existing role model, but keep Manager access denied until the owner-approved mapping exists.
+3. Reuse existing Edge Functions for established public application and job workflows; add narrowly scoped Manager endpoints only after route-level capability and audit contracts are approved.
+4. Add tests for unauthorized/role-mismatched requests, pagination exhaustion, duplicate source IDs, failed CV upload cleanup, failed audit writes, signed-URL expiry, and AI safety boundaries.
+5. Verify the Manager UI in a Cloudflare preview with synthetic data only. Do not connect it to live AppDeploy records or production applicant data.
+6. Keep export/import, role assignment, production deployment and cutover as separate gated work.
+
+### Status
+- [x] Re-read the complete AppDeploy backend route implementation and identify all route-level access rules.
+- [x] Compare source behavior with the existing Job-Grid Supabase staff authorization model.
+- [x] Record unsafe/incomplete source behaviors that must not be copied into the replacement.
+- [ ] Implement replacement API routes and synthetic-data parity tests.
+- [ ] Obtain owner-approved mapping of AppDeploy staff/admin identities to destination users and capabilities.
+- [ ] Obtain isolated staging destination and approved cost.
+- [ ] Obtain complete source export and reconcile data/CV manifests.
+- No source app, live database, production deployment, DNS, user identity, invitation, CV, or payment record was changed in this review.
