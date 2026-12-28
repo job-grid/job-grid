@@ -1,0 +1,7 @@
+name = "job-grid-manager-api"
+main = "src/index.js"
+compatibility_date = "2026-12-28"
+
+# Deliberately no routes, custom domains, bindings, variables, or secrets.
+# Deployment is disabled until isolated staging and owner approval.
+workers_dev = false
