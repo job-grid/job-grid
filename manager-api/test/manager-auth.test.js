@@ -15,7 +15,7 @@ async function fixture(claimOverrides = {}) {
   }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
   Object.assign(jwk, { kid: "manager-auth-test", use: "sig", alg: "RS256" });
-  const now = 1800000000;
+  const now = Math.floor(Date.now() / 1000);
   const claims = {
     iss: "https://synthetic.example/auth/v1",
     aud: "authenticated",
