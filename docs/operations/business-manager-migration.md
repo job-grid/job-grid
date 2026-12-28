@@ -18,3 +18,14 @@
 - Added synthetic cryptographic tests using generated test keys and fictional identities. No Supabase connection, live JWKS, production role lookup, applicant records or CVs are accessed.
 - This helper is not yet wired into the Worker routes. JWKS refresh/cache and trusted database role lookup remain required before any preview auth route is enabled.
 - No paid resources, secrets, production database changes, DNS changes, AppDeploy changes, deployment, merge or cutover were performed.
+
+
+## Narrow Supabase role-store adapter (2026-12-28)
+
+- Added `manager-api/src/supabase-role-store.js`, a server-only PostgREST adapter that reads only `staff_roles.role` filtered by the authenticated subject's `user_id`.
+- The adapter validates HTTPS Supabase project URLs and accepts only the newer `sb_secret_` API key format. It sends that key only as the `apikey` header and never adds a browser-facing or user-controlled role path.
+- Supabase's current key-migration guidance says secret keys are for trusted backend environments, bypass RLS, and must never be exposed in browser code or source control. It also documents the transition from legacy `service_role` keys to secret keys. This adapter intentionally does not accept legacy JWT-style keys; availability of a new secret key must be confirmed before wiring it into a Worker environment.
+- Added synthetic tests for the exact table/column/filter, parameter encoding, invalid configuration, rejected HTTP responses, malformed response bodies and network failures.
+- The adapter is not wired into `manager-api/src/index.js`, has no configured secret, and has not contacted Supabase. No production query, role change, policy, RPC, migration or database permission change was made.
+- GitHub Actions run for commit `077abbce909204009a119c7e52458ab7266ba54f` is pending at the time of this update; do not treat the new adapter tests as passed until the run completes.
+- Documentation reviewed: Supabase guide “Migrating to publishable and secret API keys” (https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys).
