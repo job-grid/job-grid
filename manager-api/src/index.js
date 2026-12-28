@@ -1,6 +1,46 @@
 import { createManagerAuthFromEnv } from "./manager-auth-env.js";
 
 const NO_STORE = { "Cache-Control": "no-store" };
+const CORS_HEADERS = {
+  "Access-Control-Allow-Methods": "GET",
+  "Access-Control-Allow-Headers": "Authorization",
+  "Access-Control-Max-Age": "600",
+  "Vary": "Origin",
+};
+
+function allowedOrigins(env) {
+  if (typeof env?.MANAGER_ALLOWED_ORIGINS !== "string") return new Set();
+  const origins = new Set();
+  for (const entry of env.MANAGER_ALLOWED_ORIGINS.split(",")) {
+    const value = entry.trim();
+    if (!value) continue;
+    let parsed;
+    try { parsed = new URL(value); } catch { throw new Error("invalid_manager_allowed_origin"); }
+    if (parsed.protocol !== "https:" || parsed.origin !== value || parsed.username ||
+        parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw new Error("invalid_manager_allowed_origin");
+    }
+    origins.add(parsed.origin);
+  }
+  return origins;
+}
+
+function corsForRequest(request, env) {
+  const origin = request.headers.get("origin");
+  if (!origin) return { headers: {}, denied: false, preflight: false };
+  let allowlist;
+  try { allowlist = allowedOrigins(env); } catch {
+    return { headers: {}, denied: true, preflight: request.method === "OPTIONS" };
+  }
+  if (!allowlist.has(origin)) {
+    return { headers: {}, denied: true, preflight: request.method === "OPTIONS" };
+  }
+  return {
+    headers: { ...CORS_HEADERS, "Access-Control-Allow-Origin": origin },
+    denied: false,
+    preflight: request.method === "OPTIONS",
+  };
+}
 
 export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
   // Reuse auth dependencies for the lifetime of this Worker isolate and env
@@ -11,11 +51,34 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
+      const isApi = url.pathname.startsWith("/api/");
+      const cors = isApi ? corsForRequest(request, env) : {
+        headers: {}, denied: false, preflight: false
+      };
+
+      if (isApi && cors.denied) {
+        return Response.json({ error: "origin_not_allowed" }, {
+          status: 403, headers: { ...NO_STORE, Vary: "Origin" }
+        });
+      }
+
+      if (isApi && cors.preflight) {
+        if (url.pathname !== "/api/staff/session" ||
+            request.headers.get("access-control-request-method") !== "GET") {
+          return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
+        }
+        const requestedHeaders = (request.headers.get("access-control-request-headers") || "")
+          .split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+        if (requestedHeaders.some(value => value !== "authorization")) {
+          return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
+        }
+        return new Response(null, { status: 204, headers: { ...NO_STORE, ...cors.headers } });
+      }
 
       if (request.method === "GET" && url.pathname === "/api/health") {
         return Response.json(
           { status: "ok", service: "job-grid-manager-api", mode: "bootstrap" },
-          { headers: NO_STORE },
+          { headers: { ...NO_STORE, ...cors.headers } },
         );
       }
 
@@ -23,7 +86,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
       if (url.pathname === "/api/staff/session") {
         if (request.method !== "GET") {
           return Response.json({ error: "method_not_allowed" }, {
-            status: 405, headers: { ...NO_STORE, Allow: "GET" }
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "GET" }
           });
         }
 
@@ -36,19 +99,19 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
           }
         } catch {
           return Response.json({ error: "manager_auth_not_configured" }, {
-            status: 503, headers: NO_STORE
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
           });
         }
 
         const result = await auth.authorize(request, "applications:read");
         if (!result.principal) {
           return Response.json({ error: "unauthorized" }, {
-            status: 401, headers: NO_STORE
+            status: 401, headers: { ...NO_STORE, ...cors.headers }
           });
         }
         if (!result.allowed) {
           return Response.json({ error: "staff_access_denied" }, {
-            status: 403, headers: NO_STORE
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
           });
         }
 
@@ -56,13 +119,13 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
           authenticated: true,
           staff: true,
           roles: result.roles
-        }, { headers: NO_STORE });
+        }, { headers: { ...NO_STORE, ...cors.headers } });
       }
 
-      if (url.pathname.startsWith("/api/")) {
+      if (isApi) {
         return Response.json(
           { error: "manager_api_not_configured" },
-          { status: 503, headers: NO_STORE },
+          { status: 503, headers: { ...NO_STORE, ...cors.headers } },
         );
       }
 
