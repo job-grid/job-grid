@@ -278,3 +278,4 @@ p { color: var(--color-text-muted); }
     line-height: 1.2;
   }
 }
+\n\n/* PWA installation control */\n.pwa-install-button[hidden] { display: none !important; }\n.pwa-install-button { white-space: nowrap; }\n@media (max-width: 740px) { .pwa-install-button { min-height: 42px; padding-inline: 0.8rem; } }\n
