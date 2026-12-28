@@ -298,3 +298,84 @@ Use generated, fictional records only:
 
 ### Next implementation gate
 Before writing a Manager backend, choose and approve the runtime boundary: a dedicated Cloudflare Worker or Pages Functions. The current Pages project has no Functions and no configured runtime variables, and no Manager Worker exists. The selected runtime must have separate preview credentials, private Supabase access, explicit route ownership, and no access to production applicant data during synthetic testing. Do not create bindings, secrets, projects, database objects or paid resources until the destination and cost are approved.
+
+
+## Dedicated Manager API runtime design proposal (2026-12-28)
+
+### Decision status
+This section is a design proposal only. It does not select or create a runtime, bind a hostname, configure secrets, connect production data, or deploy anything. The recommended option is a dedicated Cloudflare Worker because the current Pages project is a static public-site build and has no Manager Functions runtime. Owner approval is still required before implementation.
+
+### Runtime options
+- **Dedicated Worker (recommended):** separate deployable API boundary, independent preview/production settings, and explicit route ownership. It can serve Manager API routes without changing the static Pages build.
+- **Pages Functions:** possible if the Manager API is intentionally colocated with the Pages project. It requires adding a Functions directory/build integration and separate preview/production bindings. Cloudflare documents that Pages Functions support a subset of Workers bindings; advanced Worker-only capabilities would favor a standalone Worker.
+- Do not mix both models for the same route. One runtime must own each Manager API route.
+
+### Proposed request boundary (not provisioned)
+- Public site remains on the existing Pages project.
+- Manager browser requests use a separately configured API origin, provisionally **manager-api.jobs-grid.co.ke**; hostname and DNS remain unapproved and unchanged until a later explicit cutover decision.
+- The API accepts only HTTPS requests, validates the Supabase Auth JWT (signature, issuer, audience, expiry), then resolves an explicitly approved Manager identity-to-capability mapping. Missing mapping means deny.
+- CORS allowlist is limited to the exact approved Manager UI origins; no wildcard credentialed CORS.
+- Every route validates input, applies route-specific capabilities, emits structured request IDs, and returns non-sensitive errors. No service-role credential reaches the browser.
+- Existing public job/application flows continue using their established Supabase Edge Functions until separately tested parity permits a later change.
+
+### Route ownership contract
+| Route family | Proposed owner | Gate |
+|---|---|---|
+| GET /api/health | Manager Worker | Public, minimal health only; no secrets or database detail |
+| GET /api/public/jobs | Existing public workflow initially | Do not shadow until pagination and compatibility tests pass |
+| POST /api/public/applications | Existing Supabase Edge Function | Preserve current validation, rate limits, CV rules and cleanup |
+| /api/records | Manager Worker | Approved capability per record type; no generic destructive delete |
+| /api/team | Manager Worker | Admin-only team operations; identity mapping and invitation rules required |
+| /api/applications/:id/cv | Manager Worker | Reviewer/system_admin only; successful audit before short-lived URL |
+| /api/applications/:id/screen | Manager Worker | Approved reviewer capability; advisory-only AI with provenance |
+| /api/jobs/generate-advert | Manager Worker | Draft-only; no invented vacancy facts |
+| /api/recruitment/report | Manager Worker | Complete pagination; aggregate-only output |
+
+### Configuration contract (names only; no values)
+Non-secret configuration candidates:
+- **APP_ENV** — explicit preview or production.
+- **ALLOWED_MANAGER_ORIGINS** — exact approved UI origins.
+- **SUPABASE_URL** — destination project URL for the selected environment.
+- **SUPABASE_ANON_KEY** — public project key, server-side use only if required by the chosen client flow; never treat it as authorization.
+- **MANAGER_API_VERSION** — explicit API contract version.
+
+Secret bindings, configured only after isolated staging is approved:
+- **SUPABASE_SERVICE_ROLE_KEY** — only if a reviewed endpoint truly requires privileged access; prefer user-scoped JWT/RLS or narrowly scoped RPCs wherever possible.
+- **MANAGER_SIGNING_SECRET** — only if a separate server-side signing function is justified; do not invent a second login/session system.
+- AI provider credentials — only if the selected provider requires server-side credentials; never expose them to the browser.
+
+No secret values belong in Git, Wrangler files, documentation, logs, screenshots, or chat. Use Cloudflare secret bindings, not plaintext vars. Preview and production credentials must be distinct. Preview must point only to isolated synthetic data; production credentials remain unset until a separately approved release gate.
+
+### Security and operational controls
+- Fail closed on missing environment, invalid JWT, absent identity mapping, unknown role, or missing route capability.
+- Do not trust client-supplied role names, record ownership, source IDs, CV paths, or AI instructions embedded in uploaded documents.
+- Use request-size limits, content-type and schema validation, rate limits for sensitive operations, and safe error responses.
+- CV access: private bucket only, exact object ownership check, audit commit first, then short-lived signed URL. No base64 CV-content endpoint.
+- Status changes and internal notes must be transactional with their audit event; an audit failure rolls back the protected action.
+- Do not log JWTs, CV contents, applicant contact details, payment credentials, or secret values.
+- Add health/readiness checks that reveal only service availability, not credentials, schema, record counts, or personal data.
+- Use separate preview and production deployments/configuration. Preview URLs are public by default unless protected; configure Cloudflare Access before any real staff-facing preview. Do not assume preview resources are isolated unless explicitly bound to separate resources.
+
+### Acceptance gates before any live connection
+1. Owner confirms Worker versus Pages Functions and approves any cost/resource implications.
+2. Isolated staging destination and separate preview credentials are available.
+3. Route contract and identity/capability mapping are approved.
+4. Synthetic tests pass for JWT verification, role boundaries, pagination, audit atomicity, CV access, AI safety and reporting.
+5. Preview is Access-protected and contains synthetic data only.
+6. Security review confirms no service-role key or private data reaches the browser/logs.
+7. Production data export/import and reconciliation are completed separately with zero unexplained differences.
+8. User explicitly approves production deployment and, later, traffic cutover. AppDeploy remains available for rollback until acceptance.
+
+### Current status
+- [x] Compare runtime choices against the current static Pages project and Cloudflare binding model.
+- [x] Document a proposed API boundary, route ownership, environment separation and acceptance gates.
+- [ ] Owner selects and approves the runtime.
+- [ ] Owner approves isolated staging and any associated cost.
+- [ ] Implement Worker/Functions code and synthetic tests.
+- [ ] Configure preview secrets and Access protection after approval.
+- [ ] Production connection, deployment and cutover remain separately gated.
+
+Cloudflare references:
+- https://developers.cloudflare.com/workers/configuration/environment-variables/
+- https://developers.cloudflare.com/workers/previews/
+- https://developers.cloudflare.com/pages/functions/bindings/
