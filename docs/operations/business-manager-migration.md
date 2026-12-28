@@ -168,3 +168,28 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 6. Reconcile AppDeploy staff emails and role ownership separately. Do not map `admin` to `system_admin` or grant privileges automatically. Owner approves each identity/role mapping; users establish access through the destination identity provider.
 7. Run a controlled dual-read or read-only comparison period, then obtain explicit cutover approval. Keep AppDeploy unchanged and available for rollback until post-cutover counts, CV retrieval, payment records and audit checks pass.
 - Status: protocol documented only. No production data, CV objects, identities, invitations or payment records were exported, imported, modified or deleted.
+
+
+## Destination schema inventory and staging design (read-only audit, 2026-12-28)
+- Inspected the live Job-Grid Supabase public schema with verbose table metadata; no DDL or data writes were performed. The nine public tables returned were: `country_options`, `job_categories`, `jobs`, `candidate_applications`, `candidate_application_notes`, `staff_roles`, `audit_logs`, `staff_job_source_verifications`, and `job_submissions`.
+- Observed row estimates/counts from the schema inventory: `jobs` 69; `candidate_applications` 0; `candidate_application_notes` 0; `staff_roles` 3; `audit_logs` 0; `staff_job_source_verifications` 69; `job_submissions` 0; `job_categories` 25; `country_options` 249. Treat these as point-in-time inventory values, not an AppDeploy export or a migration reconciliation.
+- The existing public `jobs.id` is UUID and is referenced by `candidate_applications.job_id`, `staff_job_source_verifications.job_id`, and `job_submissions.created_job_id`. AppDeploy record IDs are platform-generated strings and must not be cast to UUID or used as destination primary keys without validation.
+- `candidate_applications` contains private candidate fields and a private CV storage path; its comment explicitly reserves access for trusted server-side workflows. `candidate_application_notes` are confidential internal notes. Neither table is a safe generic landing area for AppDeploy manager records.
+- `staff_roles` uses a composite key of `user_id, role` and references `auth.users`; existing roles include `system_admin`, `source_admin`, `collector`, `reviewer`, `publisher`, and `auditor`. Do not add AppDeploy staff/admin records to this table until each identity and capability mapping is approved.
+- The inspected public schema contains no dedicated employer, campaign, or payment tables corresponding to the AppDeploy record types. Do not repurpose `job_submissions` for employers or `audit_logs` for payments/campaigns.
+- The existing catalogue is intentionally public-facing and restricted to curated vacancy advertisements. Keep AppDeploy manager jobs in an isolated import namespace until an explicit matching/reconciliation decision says which, if any, should become public catalogue rows.
+- Proposed isolated staging model (design only; not created): separate `business_manager_import` schema or separately provisioned isolated database; batch manifest; one staging relation per source record family (jobs, employers, applications, campaigns, payments); immutable source record ID stored as text; source snapshot/batch ID; source created/updated timestamps; raw source payload encrypted/restricted outside Git where it contains personal or financial data; explicit validation state and error reason; and a source-to-destination mapping table with unique source-system + source-record-ID constraints.
+- CV metadata should be a separate private manifest keyed by source application ID, recording source path, destination object key, byte size, MIME type and SHA-256 checksum. CV bytes must remain in private storage and must never be committed to GitHub or copied into SQL migration files.
+- Import should be idempotent and append-only at first: no automatic updates to existing public jobs/applications, no guessed employer/job matching, no payment processing, no staff-role grants. Promote a staged row only after human-approved mapping and validation, through a narrow audited server-side workflow.
+- Before staging is provisioned, confirm whether the project has a safe isolated database/branch or another private staging destination and whether its plan supports it. No staging schema, table, bucket, role, policy, function, or migration was created in this audit.
+- Migration history remains nine applied versions as inspected. This schema inventory does not prove that all non-public schemas or external storage objects are empty; it only records the public-table inventory returned by the schema inspection.
+
+## Updated staging readiness status
+- [x] Inspect current public table names, columns, primary keys and foreign-key relationships.
+- [x] Confirm the UUID destination key collision risk against AppDeploy string IDs.
+- [x] Identify public catalogue and private candidate tables that must not be used as generic staging tables.
+- [x] Define an isolated staging design without applying it.
+- [ ] Confirm an approved isolated destination and retention/security model for staging data.
+- [ ] Obtain owner-authorized complete AppDeploy record and CV export with manifests.
+- [ ] Approve AppDeploy-to-Supabase identity and role mapping.
+- [ ] Implement and validate import tooling only after the above prerequisites.
