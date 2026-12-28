@@ -39,3 +39,12 @@
 - Added synthetic end-to-end tests with generated test keys, fictional identities and mock role records.
 - This is a tested authorization helper only. It is not connected to Worker routes or live Supabase. No secrets, production data, database changes or deployments were involved.
 - GitHub Actions for the latest helper/test commits must complete successfully before this layer is considered validated.
+
+
+## Worker environment auth factory (2026-12-28)
+
+- Added `manager-api/src/manager-auth-env.js` to construct the JWKS resolver and narrowly scoped role store from trusted Worker environment values.
+- Requires `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; the latter must be configured only as a Cloudflare Worker secret after explicit approval. No secret was configured or supplied.
+- Construction performs no network requests. JWKS and role lookup occur only when a route calls the returned authorization function.
+- Added synthetic tests for missing/invalid configuration and proof that construction and unauthenticated requests do not initiate network access.
+- This factory is not yet wired to any route. Worker deployment remains disabled and `workers_dev = false`. No live database access, secret creation, paid resource, DNS, merge or production deployment occurred.
