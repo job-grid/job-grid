@@ -92,6 +92,92 @@ test("staff session route is read-only", async () => {
   assert.equal(response.headers.get("allow"), "GET");
 });
 
+
+test("CORS allows only an explicitly configured Manager origin", async () => {
+  const handler = createWorker({
+    createAuth: () => ({
+      authorize: async () => ({
+        allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer"]
+      })
+    })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      headers: { origin: "https://jobs-grid.co.ke" }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://jobs-grid.co.ke");
+  assert.equal(response.headers.get("vary"), "Origin");
+  assert.equal(response.headers.get("access-control-allow-credentials"), null);
+});
+
+test("CORS rejects an unlisted origin before authorization", async () => {
+  let authCalls = 0;
+  const handler = createWorker({
+    createAuth: () => ({
+      authorize: async () => {
+        authCalls++;
+        return { allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer"] };
+      }
+    })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      headers: { origin: "https://attacker.example" }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "origin_not_allowed" });
+  assert.equal(authCalls, 0);
+});
+
+test("CORS preflight permits only GET with Authorization", async () => {
+  const handler = createWorker();
+  const allowed = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://jobs-grid.co.ke",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization",
+      }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-methods"), "GET");
+  assert.equal(allowed.headers.get("access-control-allow-headers"), "Authorization");
+
+  const denied = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://jobs-grid.co.ke",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization",
+      }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(denied.status, 403);
+});
+
+test("CORS configuration rejects wildcard and non-HTTPS origins", async () => {
+  const handler = createWorker();
+  for (const configured of ["*", "http://jobs-grid.co.ke", "https://jobs-grid.co.ke/path"]) {
+    const response = await handler.fetch(
+      new Request("https://manager-api.example.test/api/staff/session", {
+        headers: { origin: "https://jobs-grid.co.ke" }
+      }),
+      { MANAGER_ALLOWED_ORIGINS: configured },
+    );
+    assert.equal(response.status, 403);
+  }
+});
+
 test("other Manager API routes remain disabled", async () => {
   const response = await worker.fetch(new Request("https://manager-api.example.test/api/records"), env);
   assert.equal(response.status, 503);
