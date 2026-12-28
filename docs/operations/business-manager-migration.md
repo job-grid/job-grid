@@ -193,3 +193,21 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [ ] Obtain owner-authorized complete AppDeploy record and CV export with manifests.
 - [ ] Approve AppDeploy-to-Supabase identity and role mapping.
 - [ ] Implement and validate import tooling only after the above prerequisites.
+
+
+## Staging destination feasibility check (read-only, 2026-12-28)
+- Rechecked the exact Job-Grid Supabase project: status `ACTIVE_HEALTHY`, PostgreSQL 17.11, region `eu-west-1`.
+- The connected Supabase organization reports plan `free`.
+- Supabase development-branch inventory returned no branches.
+- No isolated database branch is currently available. Do not create import tables in the live production database as a substitute for staging.
+- The safe next destination is a separately isolated Supabase project or another approved private database environment, with its own credentials, private storage and access controls. This must be evaluated for cost, capacity, backup/retention, region and data-protection requirements before creation.
+- No new project was created, no cost was quoted or accepted, and no production or staging database was modified.
+- Until an isolated destination is approved, continue only with source-independent design, code review and synthetic-data tests. Never place real applicant data, payment details, CVs or secrets in test fixtures or GitHub.
+
+## Staging gate decision
+- [x] Confirm organization plan and current branch inventory.
+- [x] Confirm no existing isolated Supabase branch is available.
+- [x] Record that production-schema staging is not approved.
+- [ ] Owner selects and approves an isolated staging destination and any associated cost.
+- [ ] Verify backup/retention and private storage controls for that destination.
+- [ ] Only then prepare a staging-only schema migration and synthetic-data validation.
