@@ -260,3 +260,41 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [ ] Obtain isolated staging destination and approved cost.
 - [ ] Obtain complete source export and reconcile data/CV manifests.
 - No source app, live database, production deployment, DNS, user identity, invitation, CV, or payment record was changed in this review.
+
+
+## Synthetic test plan and implementation gate (2026-12-28)
+
+### Repository test harness finding
+- The repository uses Node's built-in test runner (`node --test`) through `npm test`; its build and syntax-check scripts are custom Node scripts.
+- The existing build script produces a static public-site bundle and explicitly does not deploy or connect to a backend. It does not currently provide a Manager API runtime.
+- The inspected migration branch did not expose the previously mentioned `tests/tests.json` path through GitHub's file API. Do not assume that file exists or that test cases have run.
+- No Manager replacement source module or route implementation was added in this step. This is a test design only.
+
+### Synthetic fixtures
+Use generated, fictional records only:
+- Jobs: one active and unexpired, one expired, one inactive, and one with a malformed closing date.
+- Applications: one linked to a valid job, one linked to a missing legacy job ID, and one with no CV.
+- Employers, campaigns and payments: minimal records with unique opaque legacy IDs; payment fixture values are test-only and must not trigger payment operations.
+- CV files: tiny generated PDF/DOCX fixtures with no real names, emails, phone numbers, CV text, or personal data.
+- Staff identities: synthetic JWT claims and synthetic role assignments; never use real user IDs, emails, access tokens or production role rows.
+
+### Required automated cases
+1. **Authentication:** missing, malformed, expired and wrong-audience JWTs are rejected; a valid JWT with no approved Manager mapping is also denied.
+2. **Authorization:** each route checks its own capability. Auditor/read-only access cannot create, edit, delete, invite, screen CVs or access CV bytes. No AppDeploy `admin` to Supabase `system_admin` implicit mapping.
+3. **Pagination:** multiple pages are exhausted until no continuation token remains; repeated tokens, missing pages and provider errors fail the export visibly instead of reporting success.
+4. **Legacy IDs:** IDs remain opaque strings; duplicate source-system/source-ID pairs are rejected or idempotently recognized; no cast to UUID.
+5. **Job/application linkage:** only explicitly mapped job IDs are linked; unresolved references remain quarantined and do not become public vacancies.
+6. **CV lifecycle:** invalid extension/MIME, oversized files and malformed content are rejected; failed record creation removes the newly uploaded object; private object access requires authorization; signed URL is not returned if audit writing fails; expiry is enforced.
+7. **Audit atomicity:** a failed audit insert causes the protected status/note operation to fail without a partial business update.
+8. **AI boundaries:** screening uses job-related evidence only, treats CV text as untrusted, records human-review caveats, and never emits a hiring/rejection decision; advert generation returns a draft and does not invent missing facts.
+9. **Reporting:** aggregates are computed across all pages, no applicant contact fields are sent to AI, and incomplete datasets are labelled incomplete.
+10. **Retention and deletion:** applicant/payment history cannot be hard-deleted through a generic CRUD route; retention actions require a separately approved, audited capability.
+
+### Test execution policy
+- Unit tests and route-contract tests must run with local in-memory/mock adapters or a dedicated isolated test project containing synthetic data.
+- Never point tests at the live Job-Grid Supabase project or AppDeploy production backend.
+- CI must run syntax/type checks, unit tests and build on the migration branch/preview. A passing static build alone is not proof that Manager API, authentication, storage or role parity works.
+- Record test command, commit SHA, test count and failures in the migration document. Do not claim tests passed until CI or a reproducible test run supplies evidence.
+
+### Next implementation gate
+Before writing a Manager backend, choose and approve the runtime boundary: a dedicated Cloudflare Worker or Pages Functions. The current Pages project has no Functions and no configured runtime variables, and no Manager Worker exists. The selected runtime must have separate preview credentials, private Supabase access, explicit route ownership, and no access to production applicant data during synthetic testing. Do not create bindings, secrets, projects, database objects or paid resources until the destination and cost are approved.
