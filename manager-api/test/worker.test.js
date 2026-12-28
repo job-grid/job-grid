@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker, { createWorker } from "../src/index.js";
 
 const env = {};
 
@@ -21,6 +21,42 @@ test("staff session route is unavailable without trusted Worker configuration", 
   );
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "manager_auth_not_configured" });
+});
+
+test("staff session route returns only verified staff roles", async () => {
+  const handler = createWorker({
+    createAuth: () => ({
+      authorize: async (_request, capability) => {
+        assert.equal(capability, "applications:read");
+        return { allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer"] };
+      }
+    })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session"),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    authenticated: true, staff: true, roles: ["reviewer"],
+  });
+});
+
+test("staff session denies valid identities without the route capability", async () => {
+  const handler = createWorker({
+    createAuth: () => ({
+      authorize: async () => ({
+        allowed: false, principal: { sub: "fictional-user" }, roles: ["auditor"]
+      })
+    })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session"),
+    env,
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "staff_access_denied" });
 });
 
 test("staff session route is read-only", async () => {
