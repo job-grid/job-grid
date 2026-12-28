@@ -103,8 +103,16 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
           });
         }
 
-        const result = await auth.authorize(request, "applications:read");
-        if (!result.principal) {
+        let result;
+        try {
+          result = await auth.authorize(request, "applications:read");
+        } catch {
+          // Fail closed without returning upstream auth, JWKS, or database details.
+          return Response.json({ error: "manager_auth_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!result || !result.principal) {
           return Response.json({ error: "unauthorized" }, {
             status: 401, headers: { ...NO_STORE, ...cors.headers }
           });
