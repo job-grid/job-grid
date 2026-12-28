@@ -23,7 +23,7 @@ class JobGridHeader extends HTMLElement {
             <a href="/#how-it-works">How it works</a>
             <a href="/for-employers.html">For employers</a>
           </nav>
-          <div class="header-actions">
+          <div class="header-actions">\n            <button class="button button-secondary button-small pwa-install-button" type="button" data-job-grid-install hidden>Install app</button>
             <a class="button button-primary button-small" href="/vacancies.html">Find jobs <span aria-hidden="true">↗</span></a>
             <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="primary-navigation"><span aria-hidden="true">☰</span></button>
           </div>
