@@ -35,6 +35,23 @@ export async function verifyAccessToken(token, options) {
   if (claims.iat !== undefined && (!Number.isFinite(claims.iat) || claims.iat > now+60)) throw new Error("invalid_issued_at");
   return {sub:claims.sub, claims};
 }
+
+// The resolver is constructed from trusted deployment configuration, never from token claims.
+export async function verifyAccessTokenWithJwks(token, {issuer, audience, resolver, now} = {}) {
+  if (!issuer || !audience || !resolver || typeof resolver.resolve !== "function") {
+    throw new Error("auth_not_configured");
+  }
+  if (typeof token !== "string" || token.length > 16384) throw new Error("invalid_token");
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some(part => !part)) throw new Error("invalid_token");
+  let header;
+  try { header = decodePart(parts[0]); } catch { throw new Error("invalid_token"); }
+  if (!["RS256", "ES256"].includes(header.alg) || typeof header.kid !== "string" || (header.typ && header.typ !== "JWT")) {
+    throw new Error("unsupported_token_algorithm");
+  }
+  const key = await resolver.resolve(header.kid, header.alg);
+  return verifyAccessToken(token, {issuer, audience, jwks:{keys:[key]}, now});
+}
 export const ROLE_CAPABILITIES = Object.freeze({
   reviewer:["applications:read","applications:update","applications:cv:read","applications:notes:write","jobs:drafts:read","jobs:drafts:write","sources:verify"],
   publisher:["applications:read","applications:update","jobs:drafts:read","jobs:drafts:write","jobs:publish","jobs:close","sources:verify"],
