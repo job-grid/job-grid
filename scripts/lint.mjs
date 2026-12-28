@@ -21,7 +21,7 @@ const checks = [
   [pwaManifest.includes('"display": "standalone"') && pwaManifest.includes('"theme_color": "#004ef5"'), "PWA manifest declares standalone mode and official brand colour"],
   [pwaManifest.includes("job-grid-maskable-512.svg") && pwaManifest.includes("job-grid-192.svg"), "PWA manifest includes standard and maskable app icons"],
   [pwaWorker.includes('request.mode === "navigate"') && pwaWorker.includes('caches.match("/offline.html")'), "Service worker provides a safe offline navigation fallback"],
-  [pwaWorker.includes('request.method !== "GET"') && pwaWorker.includes("/(api|auth|payments|identity|uploads|staff|account)"), "Service worker excludes non-GET and sensitive routes from caching"],
+  [pwaWorker.includes('request.method !== "GET"') && pwaWorker.includes("/(api|auth|payments|identity|uploads|staff|account|apply|submit-job)"), "Service worker excludes non-GET and sensitive routes from caching"],
   [pwaClient.includes("beforeinstallprompt") && pwaClient.includes("navigator.serviceWorker.register"), "PWA client handles installation and service-worker registration"],
   [build.includes("manifest.webmanifest") && build.includes("service-worker.js") && build.includes("addPwaMetadata"), "Production build ships PWA assets and injects metadata into generated pages"],
   [html.includes('href="#main"'), "Skip navigation link exists"],
