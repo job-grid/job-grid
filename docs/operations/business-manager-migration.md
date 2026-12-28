@@ -118,3 +118,19 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - Cloudflare Pages preview for commit 3ce82bbf completed successfully (build and deploy stages both success).
 - Preview URL: https://38a1ac0a.job-grid-dpe.pages.dev
 - This preview contains the public site at the current migration branch state; it is not yet a working Manager replacement. No production environment was touched.
+
+
+## Route-level authorization verification (read-only, 2026-12-28)
+- Re-fetched the exact Job-Grid project reference from Supabase project listing: `tnrdovdhlwitjzecduxa`. Use this exact ref for future Supabase operations; the earlier note contained a transposition.
+- `staff-applications` verifies the bearer JWT with Supabase Auth, loads role rows from `staff_roles`, and permits list access to reviewer, publisher, system_admin and auditor. Status changes are allowed to reviewer, publisher and system_admin. CV access and internal notes are restricted to reviewer and system_admin. Auditor is read-only for this endpoint.
+- CV retrieval creates a 60-second signed URL and writes the CV-access audit event before returning the URL. If the audit insert fails, the function returns an error and does not return the URL.
+- `staff-applications` currently updates application status and then attempts an audit insert separately; it ignores audit insert failure and can return success without an audit record. Internal-note creation has the same separate-write pattern. Replace these with narrowly scoped atomic database operations before Manager migration parity is claimed.
+- `staff-jobs` permits reviewer, publisher and system_admin to view/manage draft/source-verification workflow. Only publisher and system_admin can publish, bulk-publish or close vacancies. Draft save and vacancy transitions call database RPCs that commit the business change and audit record atomically.
+- Read-only schema inspection confirms `staff_roles` columns are user_id, role, granted_by and created_at; no active/deactivated status column was present in this table. Do not assume an active flag exists here; verify any separate account-suspension mechanism before designing an “active staff” check.
+- The role matrix above is the existing public-site capability model, not an approved mapping for AppDeploy Manager's separate staff/admin accounts. Keep AppDeploy identities and invitations unreconciled and deny Manager access until explicit mapping is approved.
+- AppDeploy tool inventory did not expose a supported export operation for its production business records or private CV objects. Source-code access is not data export. A secure export/import and reconciliation procedure remains a hard cutover blocker.
+
+## Latest preview verification (2026-12-28)
+- Cloudflare Pages deployment `41bca10b-6d14-40de-9310-3e328c1b3b81` built and deployed successfully from commit `6e93c1263cd9f5168e841b4a2c9559d730335b91`.
+- Preview URL: https://41bca10b.job-grid-dpe.pages.dev
+- This verifies the existing public-site build on the migration branch only. It does not verify a Manager replacement, backend routes, authentication, or data migration.
