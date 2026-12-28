@@ -32,7 +32,7 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [x] Inspect the AppDeploy source application and identify platform-coupled frontend/backend APIs.
 - [x] Create an isolated migration branch from the current GitHub main branch.
 - [ ] Inventory every source file, route, SDK call, secret name, database table, storage bucket, and scheduled/realtime dependency.
-- [ ] Inspect existing Job-Grid Cloudflare and database/auth configuration; select compatible target services.
+- [x] Inspect existing Job-Grid Cloudflare Pages configuration and database/auth setup; select compatible target services.
 - [ ] Implement the manager frontend and API without AppDeploy runtime dependencies.
 - [ ] Build secure data export/import tooling and reconcile record counts, ownership, and CV object checksums before cutover.
 - [ ] Add migration-specific tests and run CI.
@@ -66,7 +66,7 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - [x] Inspect the five active Supabase Edge Functions and their authentication/authorization behavior.
 - [x] Confirm private CV bucket configuration and current staff identity/role counts.
 - [ ] Complete AppDeploy Manager route, data model, AI, storage, invitation and realtime dependency inventory.
-- [ ] Inspect Cloudflare Pages/Workers bindings, routes and deployment workflow.
+- [x] Inspect Cloudflare Pages project, Git integration, deployment workflow, Worker inventory and routing mode.
 - [ ] Build the manager UI and API compatibility layer on this branch.
 - [ ] Add parity tests for all roles, audit failures, CV access, and submission protections.
 
@@ -75,3 +75,31 @@ Move the Job-Grid Business Manager out of AppDeploy and into the existing job-gr
 - AppDeploy account/auth identities and staff-role migration require a secure identity-mapping plan; passwords must never be exported.
 - Destination database, authentication provider, private object storage and AI provider credentials must be confirmed from the existing Job-Grid infrastructure, not guessed.
 - The existing Cloudflare Pages project configuration and routing must be reviewed before deciding how /manager and public API routes are hosted.
+
+ 
+## Verified Cloudflare destination inspection (read-only, 2026-12-28)
+- Cloudflare account used: Job-Grid account; Pages project job-grid; project ID 5e8c17b6-a724-4cbd-b95a-0798d9c5f714.
+- Git integration points to job-grid/job-grid with production branch main. Preview branches include * and exclude docs/*.
+- Build configuration: npm run build, output directory dist, repository root.
+- Existing domains are job-grid-dpe.pages.dev and jobs-grid.co.ke. No DNS/domain changes were made.
+- Pages project reports uses_functions=false and no environment variables configured in either preview or production in the inspected response. There is currently no Pages Functions backend or configured Pages runtime binding for the Manager.
+- Cloudflare Worker script inventory returned an empty list for this account. No standalone Worker currently exists for the Manager.
+- Latest migration-branch preview deployment succeeded: b6e4c05f, built from commit 4fa0de8e2b5edeb33f3a175e3632a6420270eaa6. This is preview only; production remains on its existing deployment.
+- The production workflow is gated to refs/heads/main and deploys dist to the production Pages project. It runs lint, syntax check, tests, build, token/project validation and public-site smoke checks. Do not push migration changes to main or trigger production deployment as part of this work.
+
+## Expanded AppDeploy Manager dependency inventory (source snapshot 1798393324617)
+- Frontend platform dependencies: @appdeploy/client provides current-user lookup, sign-in redirect, sign-out, authenticated API requests and pending team-invite code handling.
+- Backend platform dependencies: @appdeploy/sdk provides route registration, JSON/error helpers, auth and role middleware, role listing/invitations, database CRUD/transactions, private file storage, AI generation/extraction, and WebSocket notifications.
+- Manager routes observed include /api/records CRUD; /api/team listing/invite/join; /api/applications/:id/cv and /cv-content; /api/applications/:id/screen; /api/jobs/generate-advert; /api/recruitment/report; plus public /api/public/jobs and /api/public/applications.
+- Business records are stored in AppDeploy table jobgrid_records with types job, employer, application, campaign, and payment. The source backend reads/writes this table and uses AppDeploy-generated record IDs.
+- CVs are written to AppDeploy storage under private-applications/; staff CV access has both a signed-URL route and a base64 content route. The source upload limit is 1 MiB, PDF/DOC/DOCX only. This is distinct from the existing Supabase public application flow's 5 MiB limit; do not silently conflate or change either behavior.
+- Team roles in the AppDeploy source use staff and admin with admin-only invitation/listing. These identities are separate from the existing Supabase reviewer, publisher, system_admin, and auditor roles. A mapping and ownership decision is required before staff sign-in is migrated.
+- AI features include CV screening (evidence-based and advisory only), job advert drafting (draft only; no invented facts), and aggregate recruitment reporting (no applicant-level personal data sent to AI). Preserve current safety prompts and human review.
+- Realtime files implement entity subscription registration/removal and entity.update WebSocket notifications through AppDeploy ws. The Manager frontend source inventory did not show direct WebSocket client usage in the searched files; determine whether realtime is still operationally required before replacing or dropping it.
+- The source app's production records, AppDeploy user identities, invitation state, storage objects and AI configuration have not been exported or reconciled. No data migration or source-app changes were performed.
+
+## Cloudflare implementation decision
+- Do not implement a Worker against assumed bindings: the inspected account has no existing Manager Worker and the Pages project has no Functions or configured runtime environment variables.
+- Before implementation, define a dedicated Manager API boundary and authentication model. Reuse the existing Job-Grid Supabase project where appropriate, while preserving the separate AppDeploy Manager dataset until export and reconciliation are proven.
+- Prefer a dedicated Worker with narrowly scoped Supabase server-side credentials stored as Cloudflare secrets, or a deliberate Pages Functions design if it better fits repository routing. Never expose service-role credentials to browser code.
+- Keep the Manager route isolated from the public site and ensure preview builds can test it without touching production data or production secrets.
