@@ -48,3 +48,13 @@
 - Construction performs no network requests. JWKS and role lookup occur only when a route calls the returned authorization function.
 - Added synthetic tests for missing/invalid configuration and proof that construction and unauthenticated requests do not initiate network access.
 - This factory is not yet wired to any route. Worker deployment remains disabled and `workers_dev = false`. No live database access, secret creation, paid resource, DNS, merge or production deployment occurred.
+
+
+## Read-only staff session route and CI (2026-12-28)
+
+- Added `GET /api/staff/session`, which requires a verified JWT and a trusted database role with the server-selected `applications:read` capability.
+- Successful response contains only `authenticated`, `staff` and the approved role names. It does not return applicant records, CVs, profile fields or write capabilities.
+- Non-GET requests are rejected. Missing Worker auth configuration returns 503; missing/invalid credentials return 401; a verified identity without the required staff capability returns 403. Other Manager API routes remain disabled.
+- Worker handler now supports dependency injection so route allow/deny behavior can be tested with fictional principals and mock auth adapters.
+- GitHub Actions run #23 passed repository tests, lint and syntax checks for the initial route.
+- The route is not deployed. No Supabase secret is configured; no live JWT/JWKS or role lookup has been executed. The next test layer uses synthetic dependencies only.
