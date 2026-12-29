@@ -26,13 +26,27 @@ test("note RPC inserts note and audit together with reviewer-only authorization"
 });
 
 test("both RPCs are unavailable to public roles and executable only by service_role", () => {
-  assert.equal((sql.match(/revoke all on function/g) || []).length, 2);
-  assert.equal((sql.match(/from public, anon, authenticated/g) || []).length, 2);
-  assert.equal((sql.match(/to service_role/g) || []).length, 2);
+  assert.equal((sql.match(/revoke all on function/g) || []).length, 4);
+  assert.equal((sql.match(/from public, anon, authenticated/g) || []).length, 4);
+  assert.equal((sql.match(/to service_role/g) || []).length, 4);
 });
 
 test("status RPC validates the complete existing production status vocabulary", () => {
   for (const status of ["submitted", "under_review", "shortlisted", "matched", "referred", "interview", "placed", "rejected", "withdrawn"]) {
     assert.match(sql, new RegExp("'" + status + "'"));
   }
+});
+
+
+test("application list RPC is bounded, role-checked, deterministic and audited atomically", () => {
+  const body = sql.split("create or replace function public.manager_staff_application_list_page")[1];
+  assert.match(body, /security definer/i);
+  assert.match(body, /set search_path = ''/i);
+  assert.match(body, /p_limit > 50/i);
+  assert.match(body, /sr\.role in \('reviewer', 'publisher', 'system_admin', 'auditor'\)/i);
+  assert.match(body, /ca\.submitted_at desc, ca\.id desc/i);
+  assert.match(body, /candidate_application_list_viewed/i);
+  assert.match(body, /insert into public\.audit_logs/i);
+  assert.match(body, /'cv_storage_path'/i);
+  assert.match(body, /grant execute on function public\.manager_staff_application_list_page\(uuid, integer, timestamptz, uuid\) to service_role/i);
 });
