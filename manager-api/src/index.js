@@ -95,6 +95,151 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
 
 
 
+      // CV access is restricted to reviewers/system admins and audited before link release.
+      const cvRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/cv-link$/i.exec(url.pathname);
+      if (cvRouteMatch) {
+        if (request.method !== "POST") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "POST" }
+          });
+        }
+        const applicationId = cvRouteMatch[1].toLowerCase();
+        let auth;
+        try {
+          auth = authByEnv.get(env);
+          if (!auth) { auth = createAuth(env); authByEnv.set(env, auth); }
+        } catch {
+          return Response.json({ error: "manager_auth_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let result;
+        try { result = await auth.authorize(request, "applications:cv:read"); }
+        catch {
+          return Response.json({ error: "manager_auth_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!result?.principal?.sub || typeof result.principal.sub !== "string") {
+          return Response.json({ error: "unauthorized" }, {
+            status: 401, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (result.allowed !== true || !Array.isArray(result.roles) ||
+            result.roles.length === 0 ||
+            result.roles.some(role => typeof role !== "string" || !Object.hasOwn(ROLE_CAPABILITIES, role))) {
+          return Response.json({ error: "staff_access_denied" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!["reviewer", "system_admin"].some(role => result.roles.includes(role))) {
+          return Response.json({ error: "cv_access_denied" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.principal.sub)) {
+          return Response.json({ error: "invalid_staff_identity" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const supabaseUrl = env?.SUPABASE_URL;
+        const secretKey = env?.SUPABASE_SECRET_KEY;
+        let base;
+        try { base = new URL(supabaseUrl); } catch { base = null; }
+        if (!base || base.protocol !== "https:" || !base.hostname.endsWith(".supabase.co") ||
+            typeof secretKey !== "string" || !secretKey.startsWith("sb_secret_")) {
+          return Response.json({ error: "manager_data_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const headers = {
+          accept: "application/json", "content-type": "application/json",
+          apikey: secretKey
+        };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const applicationQuery = new URL("/rest/v1/candidate_applications", base);
+          applicationQuery.searchParams.set("select", "id,cv_storage_path");
+          applicationQuery.searchParams.set("id", "eq." + applicationId);
+          applicationQuery.searchParams.set("limit", "2");
+          const applicationResponse = await fetchImpl(applicationQuery.href, {
+            method: "GET", redirect: "error", signal: controller.signal,
+            headers: { accept: "application/json", apikey: secretKey }
+          });
+          if (!applicationResponse?.ok || applicationResponse.redirected) {
+            return Response.json({ error: "cv_access_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const rows = await applicationResponse.json();
+          if (!Array.isArray(rows) || rows.length > 1 ||
+              rows.some(row => !row || row.id !== applicationId ||
+                typeof row.cv_storage_path !== "string" || !row.cv_storage_path)) {
+            return Response.json({ error: "cv_not_available" }, {
+              status: rows?.length === 0 ? 404 : 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const storagePath = rows[0].cv_storage_path;
+          const pathParts = storagePath.split("/");
+          if (storagePath.length > 1024 || storagePath.startsWith("/") ||
+              pathParts.some(part => !part || part === "." || part === ".." ||
+                /[\\u0000-\\u001f\\u007f]/.test(part))) {
+            return Response.json({ error: "cv_not_available" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const encodedPath = pathParts.map(encodeURIComponent).join("/");
+          const signUrl = new URL("/storage/v1/object/sign/candidate-cvs/" + encodedPath, base);
+          const signResponse = await fetchImpl(signUrl.href, {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers,
+            body: JSON.stringify({ expiresIn: 60 })
+          });
+          if (!signResponse?.ok || signResponse.redirected) {
+            return Response.json({ error: "cv_link_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const signed = await signResponse.json();
+          if (!signed || typeof signed.signedURL !== "string" || !signed.signedURL) {
+            return Response.json({ error: "cv_link_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const signedUrl = new URL(signed.signedURL, base);
+          if (signedUrl.origin !== base.origin ||
+              !signedUrl.pathname.startsWith("/storage/v1/object/sign/candidate-cvs/")) {
+            return Response.json({ error: "cv_link_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const auditResponse = await fetchImpl(new URL("/rest/v1/audit_logs", base).href, {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers: { ...headers, Prefer: "return=minimal" },
+            body: JSON.stringify({
+              actor_id: result.principal.sub,
+              action: "candidate_cv_accessed",
+              entity_type: "candidate_application",
+              entity_id: applicationId,
+              details: { expires_in_seconds: 60 }
+            })
+          });
+          if (!auditResponse?.ok || auditResponse.redirected) {
+            return Response.json({ error: "cv_access_audit_failed" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          return Response.json({ url: signedUrl.href, expires_in_seconds: 60 }, {
+            headers: { ...NO_STORE, ...cors.headers }
+          });
+        } catch {
+          return Response.json({ error: "cv_access_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        } finally { clearTimeout(timer); }
+      }
+
       // Status changes are restricted and committed with their audit event in one RPC transaction.
       const statusRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/status$/i.exec(url.pathname);
       if (statusRouteMatch) {
