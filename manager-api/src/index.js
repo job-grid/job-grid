@@ -70,7 +70,8 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
           /^\/api\/applications\/[0-9a-f-]{36}$/i.test(url.pathname);
         const notesRoute = /^\/api\/applications\/[0-9a-f-]{36}\/notes$/i.test(url.pathname);
         const statusRoute = /^\/api\/applications\/[0-9a-f-]{36}\/status$/i.test(url.pathname);
-        if (!(getRoute && preflightMethod === "GET") && !((notesRoute || statusRoute) && preflightMethod === "POST")) {
+        const cvRoute = /^\/api\/applications\/[0-9a-f-]{36}\/cv-link$/i.test(url.pathname);
+        if (!(getRoute && preflightMethod === "GET") && !((notesRoute || statusRoute || cvRoute) && preflightMethod === "POST")) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
         const requestedHeaders = (request.headers.get("access-control-request-headers") || "")
