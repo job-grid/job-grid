@@ -208,6 +208,24 @@ test("CORS preflight permits only GET with Authorization", async () => {
   assert.equal(denied.status, 403);
 });
 
+test("CORS preflight advertises POST only for application write routes", async () => {
+  const handler = createWorker();
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/applications/123e4567-e89b-12d3-a456-426614174000/notes", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://jobs-grid.co.ke",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization, content-type",
+      }
+    }),
+    { MANAGER_ALLOWED_ORIGINS: "https://jobs-grid.co.ke" },
+  );
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-methods"), "POST");
+  assert.equal(response.headers.get("access-control-allow-headers"), "Authorization, Content-Type");
+});
+
 test("CORS configuration rejects wildcard and non-HTTPS origins", async () => {
   const handler = createWorker();
   for (const configured of ["*", "http://jobs-grid.co.ke", "https://jobs-grid.co.ke/path"]) {
