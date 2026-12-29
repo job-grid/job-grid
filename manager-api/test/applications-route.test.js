@@ -19,7 +19,10 @@ const rows = [
   }
 ];
 
-function makeHandler({ authResult = { allowed: true, principal: { sub: "synthetic-user" }, roles: ["reviewer"] }, data = rows, upstreamStatus = 200 } = {}) {
+function makeHandler({ authResult = { allowed: true, principal: { sub: "8f8f4c3d-2a1b-4c5d-8e6f-1234567890ab" }, roles: ["reviewer"] }, data = {
+  applications: rows.map(({ cv_storage_path, ...row }) => ({ ...row, has_cv: Boolean(cv_storage_path) })),
+  has_more: false
+}, upstreamStatus = 200 } = {}) {
   const calls = [];
   const handler = createWorker({
     createAuth: () => ({ authorize: async (_request, capability) => {
@@ -46,14 +49,20 @@ test("applications endpoint returns allowlisted rows and never exposes CV storag
   assert.equal(JSON.stringify(body).includes("private-applications"), false);
   assert.equal(body.next_cursor, null);
   const query = new URL(calls[0].url);
-  assert.equal(query.searchParams.get("order"), "submitted_at.desc,id.desc");
-  assert.equal(query.searchParams.get("limit"), "26");
-  assert.equal(query.searchParams.get("select").includes("cv_storage_path"), true);
+  assert.equal(query.pathname, "/rest/v1/rpc/manager_staff_application_list_page");
+  const args = JSON.parse(calls[0].options.body);
+  assert.equal(args.p_limit, 25);
+  assert.equal(args.p_actor_id, "8f8f4c3d-2a1b-4c5d-8e6f-1234567890ab");
+  assert.equal(args.p_cursor_id, null);
   assert.equal(calls[0].options.headers.apikey, env.SUPABASE_SECRET_KEY);
 });
 
 test("applications endpoint applies stable keyset cursor and bounded page size", async () => {
-  const { handler, calls } = makeHandler({ data: [...rows, { ...rows[0], id: "7f8f4c3d-2a1b-4c5d-8e6f-1234567890ab" }] });
+  const { handler, calls } = makeHandler({ data: {
+    applications: [{ id: "7f8f4c3d-2a1b-4c5d-8e6f-1234567890ab",
+      submitted_at: rows[0].submitted_at, has_cv: false }],
+    has_more: true
+  } });
   const cursor = Buffer.from(JSON.stringify({
     v: 1, submitted_at: rows[0].submitted_at, id: rows[0].id
   })).toString("base64url");
