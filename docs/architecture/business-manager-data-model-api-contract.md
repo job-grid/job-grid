@@ -99,3 +99,12 @@ The exact route names are proposals. Capabilities must be encoded in a central s
 - Worker and frontend pass unit, integration, authorization, pagination, upload, abuse-control and browser tests.
 - Preview environment tested using synthetic data; no production credentials in preview.
 - User explicitly approves merge, production deployment, DNS changes and cutover as separate actions.
+
+
+## Implemented Worker read routes (migration branch only)
+
+As of commit `24e8fc6854afc12226379b0d1cd10427353d6161`, the migration branch contains synthetic-test-backed implementations for:
+- `GET /api/applications?limit=&cursor=`
+- `GET /api/applications/:id`
+
+Both routes require the server-selected `applications:read` capability, use the Worker-only Supabase secret binding, enforce bounded upstream requests and no-store responses, and return explicit allowlisted application fields. The detail route returns one application and a `has_cv` boolean only; it does not return the private storage path, CV bytes, internal notes or role metadata. These routes have not been deployed or tested against live applicant records. Sensitive detail reads are not yet written to an atomic audit record; do not treat this as a completed production audit trail. CV access remains a separate, unimplemented `applications:cv` route.
