@@ -17,6 +17,16 @@ test("empty, malformed and unknown role records fail closed", async () => {
     assert.deepEqual(await loadTrustedStaffRoles("verified-user", { findRolesForUser: async () => rows }), []);
   }
 });
+test("known roles for separate workflows do not block valid Manager roles", async () => {
+  const roles = await loadTrustedStaffRoles("verified-user", { findRolesForUser: async () => [
+    { role: "source_admin" }, { role: "reviewer" }, { role: "collector" }
+  ] });
+  assert.deepEqual(roles, ["reviewer"]);
+  const denied = await authorizeStaffCapability({ sub: "verified-user" }, "applications:read", {
+    findRolesForUser: async () => [{ role: "source_admin" }, { role: "collector" }]
+  });
+  assert.deepEqual(denied, { allowed: false, roles: [] });
+});
 test("database errors and missing adapters fail closed", async () => {
   assert.deepEqual(await loadTrustedStaffRoles("verified-user", { findRolesForUser: async () => { throw new Error("db unavailable"); } }), []);
   assert.deepEqual(await loadTrustedStaffRoles("verified-user", null), []);
