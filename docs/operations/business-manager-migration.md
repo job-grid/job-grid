@@ -97,3 +97,12 @@
 - **Required Worker rule:** never expose these RPCs directly to a browser and never accept `p_actor_id` from request JSON. The Worker must verify the JWT, derive the subject from the verified token, fetch trusted staff roles, check the exact action capability, and pass only that verified subject as actor ID. Keep the service secret server-side only.
 - The draft-save RPC resets source evidence to `unverified`; the separate verification RPC records the verifier and timestamp; publish requires verified evidence and a future expiry. These workflow invariants must be retained in any Manager API implementation.
 - This was a read-only production metadata review. No RPC, grant, policy, table, row, secret or function was changed. No live applicant or CV data was read.
+
+
+## Staff-role and audit schema constraints (2026-12-29)
+
+- Read-only schema inspection confirmed `staff_roles` uses `(user_id, role)` as its primary key, references `auth.users`, and permits exactly `system_admin`, `source_admin`, `collector`, `reviewer`, `publisher`, and `auditor`.
+- The Manager Worker intentionally recognizes only `reviewer`, `publisher`, `system_admin`, and `auditor`. `source_admin` and `collector` are valid production roles for other workflows, but they must not accidentally gain Manager capabilities. The current role-store adapter rejects unknown-to-Manager role rows, failing closed; if a person has both a Manager role and one of these other roles, this behavior will deny the whole lookup. Decide and test whether to safely ignore unrelated roles or maintain a strict deny policy before enabling staff sessions.
+- `audit_logs` requires an object-valued `details`, bounded non-empty `action` and `entity_type`, and references `auth.users` with `ON DELETE SET NULL`. `candidate_application_notes` requires a 1–5000 character note and restrictive foreign keys to the application and author.
+- `staff_roles` has no active/deactivated column. Role removal is the only status signal visible in this table; account suspension/deactivation needs separate verification before implementing a staff deactivation feature.
+- These were read-only metadata queries. No role assignments, applicant records, notes, audit entries, functions, grants or schema were changed.
