@@ -1,0 +1,42 @@
+name: Job Grid Manager migration CI
+
+on:
+  push:
+    branches:
+      - migration/business-manager-to-cloudflare
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manager-migration-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Manager migration and public site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck JavaScript syntax
+        run: npm run typecheck
+
+      - name: Build static public site
+        run: npm run build
