@@ -129,3 +129,12 @@ The route and its synthetic tests are migration-branch code only. The RPC remain
 The Worker now contains `POST /api/applications/:id/cv-link`. Only verified reviewers and system admins can use it. The Worker derives the application UUID from the route, looks up `cv_storage_path` itself, and never accepts a storage path from the browser. It signs a link in the private `candidate-cvs` bucket for 60 seconds, validates that the returned URL remains on the configured Supabase origin, then inserts a `candidate_cv_accessed` audit event. The link is returned only after the audit insert succeeds; failures return no link. Responses are no-store and the endpoint does not return CV bytes.
 
 Synthetic tests cover role denial, missing/unsafe paths, short expiry and audit failure. This is branch-only code and has not been exercised against a live CV or deployed. Production storage permissions and audit behavior still require isolated integration validation before cutover.
+
+
+### Atomic audited application detail read (migration branch)
+
+The detail endpoint now calls `manager_staff_application_read_detail` instead of directly selecting applicant rows. The draft SECURITY DEFINER RPC checks that the verified actor has a trusted read role (reviewer, publisher, system_admin or auditor), selects an explicit allowlist of application fields, and inserts `candidate_application_detail_viewed` into `audit_logs` in the same database transaction. It returns only the allowlisted JSON object and a `has_cv` flag; it never returns the storage path. If the audit insert fails, the transaction fails and no application detail is returned.
+
+The Worker supplies the actor UUID from the verified JWT subject, calls the RPC with its server-only key, applies no-store headers and fails closed if the RPC is missing or malformed. Synthetic tests now assert the RPC call and safe failure behavior.
+
+**Deployment dependency:** this RPC is appended to the same draft SQL migration as the status and notes RPCs. It has not been parsed/executed in an isolated database and must not be applied to the live Free-plan production project. No production applicant data was read or changed.
