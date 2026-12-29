@@ -138,3 +138,10 @@ The detail endpoint now calls `manager_staff_application_read_detail` instead of
 The Worker supplies the actor UUID from the verified JWT subject, calls the RPC with its server-only key, applies no-store headers and fails closed if the RPC is missing or malformed. Synthetic tests now assert the RPC call and safe failure behavior.
 
 **Deployment dependency:** this RPC is appended to the same draft SQL migration as the status and notes RPCs. It has not been parsed/executed in an isolated database and must not be applied to the live Free-plan production project. No production applicant data was read or changed.
+
+
+### Atomic audited application-list pagination (migration branch)
+
+The Worker list route now calls the draft manager_staff_application_list_page RPC rather than selecting applicant rows directly. The RPC repeats the trusted read-role check, enforces a maximum page size of 50, applies the stable (submitted_at DESC, id DESC) keyset order, returns only allowlisted application fields plus has_cv, and writes one candidate_application_list_viewed audit event in the same transaction. Audit details contain only page size, returned count and whether another page exists; they contain no applicant data or raw cursor. The Worker validates the opaque cursor, derives the actor UUID from the verified JWT, and creates the next cursor from the final returned row.
+
+The RPC is part of the un-applied draft migration. Unit tests use synthetic responses and static SQL assertions only; they do not execute PostgreSQL or prove there are no page-boundary omissions/duplicates against a real database. The current branch has not been deployed, and no production records or database objects have been accessed or changed. Isolated SQL execution and integration tests remain mandatory before operational use.
