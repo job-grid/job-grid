@@ -187,11 +187,17 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
               status: rows?.length === 0 ? 404 : 503, headers: { ...NO_STORE, ...cors.headers }
             });
           }
+          if (rows.length === 0) {
+            return Response.json({ error: "cv_not_available" }, {
+              status: 404, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
           const storagePath = rows[0].cv_storage_path;
           const pathParts = storagePath.split("/");
           if (storagePath.length > 1024 || storagePath.startsWith("/") ||
               pathParts.some(part => !part || part === "." || part === ".." ||
-                /[\\u0000-\\u001f\\u007f]/.test(part))) {
+                part.includes(String.fromCharCode(92)) ||
+                /[\u0000-\u001f\u007f]/.test(part))) {
             return Response.json({ error: "cv_not_available" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
             });
