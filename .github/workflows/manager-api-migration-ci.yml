@@ -1,0 +1,48 @@
+name: Manager API migration checks
+
+on:
+  push:
+    branches:
+      - migration/business-manager-to-cloudflare
+    paths:
+      - "manager-api/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/manager-api-migration-ci.yml"
+      - "package.json"
+      - "package-lock.json"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "manager-api/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/manager-api-migration-ci.yml"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manager-api-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manager-api-tests:
+    name: Manager API tests (no deployment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Run repository tests
+        run: npm test
+
+      - name: Check JavaScript syntax
+        run: npm run typecheck
