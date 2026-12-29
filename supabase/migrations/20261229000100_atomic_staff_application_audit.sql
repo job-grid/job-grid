@@ -174,3 +174,102 @@ $function$;
 
 revoke all on function public.manager_staff_application_read_detail(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.manager_staff_application_read_detail(uuid, uuid) to service_role;
+
+
+-- Return one bounded, deterministically ordered application page and record
+-- the list access in the same transaction. The cursor keys are supplied only
+-- after the Worker validates the opaque API cursor.
+create or replace function public.manager_staff_application_list_page(
+  p_actor_id uuid,
+  p_limit integer,
+  p_cursor_submitted_at timestamptz default null,
+  p_cursor_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_rows jsonb;
+  v_count integer;
+  v_has_more boolean;
+begin
+  if p_actor_id is null or p_limit is null or p_limit < 1 or p_limit > 50
+     or ((p_cursor_submitted_at is null) <> (p_cursor_id is null)) then
+    raise exception using errcode = '22023', message = 'invalid_application_page_request';
+  end if;
+
+  if not exists (
+    select 1 from public.staff_roles sr
+    where sr.user_id = p_actor_id
+      and sr.role in ('reviewer', 'publisher', 'system_admin', 'auditor')
+  ) then
+    raise exception using errcode = '42501', message = 'staff_application_read_permission_required';
+  end if;
+
+  select
+    coalesce(pg_catalog.jsonb_agg(q.application order by q.submitted_at desc, q.id desc), '[]'::jsonb),
+    pg_catalog.count(*)
+  into v_rows, v_count
+  from (
+    select
+      ca.submitted_at,
+      ca.id,
+      pg_catalog.jsonb_build_object(
+        'id', ca.id,
+        'job_id', ca.job_id,
+        'full_name', ca.full_name,
+        'email', ca.email,
+        'phone', ca.phone,
+        'country_code', ca.country_code,
+        'city', ca.city,
+        'preferred_destinations', ca.preferred_destinations,
+        'experience_summary', ca.experience_summary,
+        'skills', ca.skills,
+        'status', ca.status,
+        'submitted_at', ca.submitted_at,
+        'updated_at', ca.updated_at,
+        'has_cv', (ca.cv_storage_path is not null and ca.cv_storage_path <> '')
+      ) as application
+    from public.candidate_applications ca
+    where p_cursor_submitted_at is null
+       or (ca.submitted_at, ca.id) < (p_cursor_submitted_at, p_cursor_id)
+    order by ca.submitted_at desc, ca.id desc
+    limit (p_limit + 1)
+  ) q;
+
+  v_has_more := v_count > p_limit;
+  if v_has_more then
+    select coalesce(
+      pg_catalog.jsonb_agg(item order by ordinal),
+      '[]'::jsonb
+    )
+    into v_rows
+    from pg_catalog.jsonb_array_elements(v_rows) with ordinality as x(item, ordinal)
+    where ordinal <= p_limit;
+  end if;
+
+  insert into public.audit_logs (
+    actor_id, action, entity_type, entity_id, details
+  ) values (
+    p_actor_id,
+    'candidate_application_list_viewed',
+    'candidate_application',
+    null,
+    pg_catalog.jsonb_build_object(
+      'page_size', p_limit,
+      'returned_count', pg_catalog.jsonb_array_length(v_rows),
+      'has_more', v_has_more
+    )
+  );
+
+  return pg_catalog.jsonb_build_object(
+    'applications', v_rows,
+    'has_more', v_has_more
+  );
+end;
+$function$;
+
+revoke all on function public.manager_staff_application_list_page(uuid, integer, timestamptz, uuid) from public, anon, authenticated;
+grant execute on function public.manager_staff_application_list_page(uuid, integer, timestamptz, uuid) to service_role;
