@@ -96,7 +96,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
 
 
       // CV access is restricted to reviewers/system admins and audited before link release.
-      const cvRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/cv-link$/i.exec(url.pathname);
+      const cvRouteMatch = new RegExp("^/api/applications/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/cv-link$", "i").exec(url.pathname);
       if (cvRouteMatch) {
         if (request.method !== "POST") {
           return Response.json({ error: "method_not_allowed" }, {
@@ -241,7 +241,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
       // Status changes are restricted and committed with their audit event in one RPC transaction.
-      const statusRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/status$/i.exec(url.pathname);
+      const statusRouteMatch = new RegExp("^/api/applications/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/status$", "i").exec(url.pathname);
       if (statusRouteMatch) {
         if (request.method !== "POST") {
           return Response.json({ error: "method_not_allowed" }, {
