@@ -2,6 +2,30 @@ const MAX_JWKS_BYTES = 64 * 1024;
 const MAX_KEYS = 20;
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
+async function readBoundedText(response, maxBytes, errorCode) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let result = "";
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel(errorCode).catch(() => {});
+        throw new Error(errorCode);
+      }
+      result += decoder.decode(part.value, { stream: true });
+    }
+    return result + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+
 function validateIssuer(issuer) {
   let url;
   try { url = new URL(issuer); } catch { throw new Error("invalid_auth_issuer"); }
@@ -64,8 +88,7 @@ export function createJwksResolver({
         if (!response || !response.ok || response.redirected) throw new Error("jwks_fetch_failed");
         const length = Number(response.headers?.get?.("content-length"));
         if (Number.isFinite(length) && length > MAX_JWKS_BYTES) throw new Error("jwks_response_too_large");
-        const body = await response.text();
-        if (body.length > MAX_JWKS_BYTES) throw new Error("jwks_response_too_large");
+        const body = await readBoundedText(response, MAX_JWKS_BYTES, "jwks_response_too_large");
         let parsed;
         try { parsed = JSON.parse(body); } catch { throw new Error("invalid_jwks_document"); }
         const valid = validateJwks(parsed);
