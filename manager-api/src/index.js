@@ -527,8 +527,8 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         } finally { clearTimeout(timer); }
       }
 
-      // Application detail uses the same read capability and strict field allowlist.
-      const applicationDetailMatch = /^\/api\/applications\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(url.pathname);
+      // Application detail is fetched and audited in one database transaction.
+      const applicationDetailMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(url.pathname);
       if (applicationDetailMatch) {
         if (request.method !== "GET") {
           return Response.json({ error: "method_not_allowed" }, {
@@ -564,6 +564,11 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
             status: 403, headers: { ...NO_STORE, ...cors.headers }
           });
         }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.principal.sub)) {
+          return Response.json({ error: "invalid_staff_identity" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
         const supabaseUrl = env?.SUPABASE_URL;
         const secretKey = env?.SUPABASE_SECRET_KEY;
         let base;
@@ -574,51 +579,55 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
             status: 503, headers: { ...NO_STORE, ...cors.headers }
           });
         }
-        const query = new URL("/rest/v1/candidate_applications", base);
-        query.searchParams.set("select", "id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at");
-        query.searchParams.set("id", `eq.${applicationId}`);
-        query.searchParams.set("limit", "2");
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
         try {
-          const upstream = await fetchImpl(query.href, {
-            method: "GET", redirect: "error", signal: controller.signal,
-            headers: { accept: "application/json", apikey: secretKey }
+          const rpcUrl = new URL("/rest/v1/rpc/manager_staff_application_read_detail", base);
+          const upstream = await fetchImpl(rpcUrl.href, {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers: {
+              accept: "application/json", "content-type": "application/json",
+              apikey: secretKey
+            },
+            body: JSON.stringify({
+              p_actor_id: result.principal.sub,
+              p_application_id: applicationId
+            })
           });
           if (!upstream?.ok || upstream.redirected) {
+            let upstreamError = null;
+            try { upstreamError = await upstream.clone().json(); } catch {}
+            const code = typeof upstreamError?.code === "string" ? upstreamError.code : "";
+            if (code === "PGRST202" || code === "PGRST204") {
+              return Response.json({ error: "application_audit_service_not_ready" }, {
+                status: 503, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            if (upstream.status === 403 || code === "42501") {
+              return Response.json({ error: "staff_access_denied" }, {
+                status: 403, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            if (code === "P0002") {
+              return Response.json({ error: "application_not_found" }, {
+                status: 404, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
             return Response.json({ error: "application_unavailable" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
             });
           }
-          const rows = await upstream.json();
-          if (!Array.isArray(rows) || rows.length > 1) {
+          const application = await upstream.json();
+          if (!application || typeof application !== "object" ||
+              application.id !== applicationId ||
+              typeof application.has_cv !== "boolean") {
             return Response.json({ error: "application_response_invalid" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
             });
           }
-          if (rows.length === 0) {
-            return Response.json({ error: "application_not_found" }, {
-              status: 404, headers: { ...NO_STORE, ...cors.headers }
-            });
-          }
-          const row = rows[0];
-          if (!row || row.id !== applicationId ||
-              typeof row.cv_storage_path !== "string" && row.cv_storage_path !== null) {
-            return Response.json({ error: "application_response_invalid" }, {
-              status: 503, headers: { ...NO_STORE, ...cors.headers }
-            });
-          }
-          const { cv_storage_path, ...safeRow } = row;
-          return Response.json({
-            application: {
-              id: safeRow.id, job_id: safeRow.job_id, full_name: safeRow.full_name,
-              email: safeRow.email, phone: safeRow.phone, country_code: safeRow.country_code,
-              city: safeRow.city, preferred_destinations: safeRow.preferred_destinations,
-              experience_summary: safeRow.experience_summary, skills: safeRow.skills,
-              status: safeRow.status, submitted_at: safeRow.submitted_at,
-              updated_at: safeRow.updated_at, has_cv: Boolean(cv_storage_path)
-            }
-          }, { headers: { ...NO_STORE, ...cors.headers } });
+          return Response.json({ application }, {
+            headers: { ...NO_STORE, ...cors.headers }
+          });
         } catch {
           return Response.json({ error: "application_unavailable" }, {
             status: 503, headers: { ...NO_STORE, ...cors.headers }
