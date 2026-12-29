@@ -1,5 +1,7 @@
 const MAX_USER_ID_LENGTH = 256;
 const SECRET_KEY_PREFIX = "sb_secret_";
+const MAX_ROLE_RESPONSE_BYTES = 16 * 1024;
+const ROLE_LOOKUP_TIMEOUT_MS = 5000;
 
 /**
  * Create a server-only PostgREST role store.
@@ -45,19 +47,40 @@ export function createSupabaseRoleStore({
       url.searchParams.set("select", "role");
       url.searchParams.set("user_id", `eq.${authenticatedUserId}`);
 
-      const response = await fetchImpl(url.href, {
-        method: "GET",
-        redirect: "error",
-        headers: {
-          accept: "application/json",
-          apikey: secretKey
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ROLE_LOOKUP_TIMEOUT_MS);
+      try {
+        const response = await fetchImpl(url.href, {
+          method: "GET",
+          redirect: "error",
+          signal: controller.signal,
+          headers: {
+            accept: "application/json",
+            apikey: secretKey
+          }
+        });
+        if (!response || !response.ok || response.redirected) {
+          throw new Error("supabase_role_lookup_failed");
         }
-      });
-      if (!response || !response.ok) throw new Error("supabase_role_lookup_failed");
-
-      const rows = await response.json();
-      if (!Array.isArray(rows)) throw new Error("invalid_supabase_role_response");
-      return rows;
+        const declaredLength = Number(response.headers?.get?.("content-length"));
+        if (Number.isFinite(declaredLength) && declaredLength > MAX_ROLE_RESPONSE_BYTES) {
+          throw new Error("supabase_role_response_too_large");
+        }
+        const body = await response.text();
+        if (body.length > MAX_ROLE_RESPONSE_BYTES) {
+          throw new Error("supabase_role_response_too_large");
+        }
+        let rows;
+        try { rows = JSON.parse(body); } catch {
+          throw new Error("invalid_supabase_role_response");
+        }
+        if (!Array.isArray(rows) || rows.length > 32) {
+          throw new Error("invalid_supabase_role_response");
+        }
+        return rows;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   });
 }
