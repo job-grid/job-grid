@@ -65,7 +65,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
       if (isApi && cors.preflight) {
-        if (url.pathname !== "/api/staff/session" ||
+        if (!["/api/staff/session", "/api/applications"].includes(url.pathname) ||
             request.headers.get("access-control-request-method") !== "GET") {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
