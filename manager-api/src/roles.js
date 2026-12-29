@@ -1,6 +1,9 @@
 import { hasCapability, ROLE_CAPABILITIES } from "./auth.js";
 
 const APPROVED_MANAGER_ROLES = new Set(Object.keys(ROLE_CAPABILITIES));
+// Valid production roles used by separate workflows, not by the Manager API.
+// They are ignored for Manager authorization and never grant capabilities.
+const OTHER_PRODUCTION_ROLES = new Set(["source_admin", "collector"]);
 
 /**
  * Resolve staff roles using a trusted server-side data adapter.
@@ -18,8 +21,10 @@ export async function loadTrustedStaffRoles(authenticatedUserId, roleStore) {
     if (!Array.isArray(rows)) return [];
     const roles = [];
     for (const row of rows) {
-      if (!row || typeof row.role !== "string" || !APPROVED_MANAGER_ROLES.has(row.role)) {
-        // Unknown or malformed role data fails closed rather than being promoted.
+      if (!row || typeof row.role !== "string") return [];
+      if (OTHER_PRODUCTION_ROLES.has(row.role)) continue;
+      if (!APPROVED_MANAGER_ROLES.has(row.role)) {
+        // Unknown role data fails closed rather than being promoted.
         return [];
       }
       if (!roles.includes(row.role)) roles.push(row.role);
