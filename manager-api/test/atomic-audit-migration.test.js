@@ -47,6 +47,6 @@ test("application list RPC is bounded, role-checked, deterministic and audited a
   assert.match(body, /ca\.submitted_at desc, ca\.id desc/i);
   assert.match(body, /candidate_application_list_viewed/i);
   assert.match(body, /insert into public\.audit_logs/i);
-  assert.match(body, /'cv_storage_path'/i);
+  assert.doesNotMatch(body, /'cv_storage_path'/i);
   assert.match(body, /grant execute on function public\.manager_staff_application_list_page\(uuid, integer, timestamptz, uuid\) to service_role/i);
 });
