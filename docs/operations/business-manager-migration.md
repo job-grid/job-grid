@@ -87,3 +87,13 @@
 - Existing production `staff-applications` currently attempts status-change and note audit inserts without checking their errors. This remains a known audit-integrity defect in the source function and must be addressed through a separately reviewed atomic change before claiming full parity. No production function was modified.
 - The existing staff role table contains role names but the reviewed function code does not check an active/deactivated flag. Do not invent one; inspect any separate account suspension mechanism before implementing staff deactivation.
 - No live applicant data or CVs were retrieved. No production database, Edge Function, policy, role, secret, DNS, deployment or AppDeploy setting was changed.
+
+
+## Production vacancy RPC and database privilege review (2026-12-29)
+
+- Read the live definitions of `staff_vacancy_save_draft` and `staff_vacancy_transition` from the Job-Grid database using metadata-only SQL. Both are `SECURITY DEFINER` functions with an empty `search_path` and perform vacancy, source-verification and audit writes in one database transaction.
+- The RPCs accept `p_actor_id` as an argument and do not independently authenticate that actor or check their staff role. Production `staff-jobs` currently protects calls by verifying the bearer token with Supabase Auth, loading `staff_roles` for that verified user, enforcing reviewer/publisher/system_admin action rules, and then calling the RPC with that verified user ID.
+- Confirmed both RPCs are executable by `service_role` and not executable by `anon`, `authenticated` or `authenticator`. The `staff_roles` table grants inspected in the same read-only review were present for `service_role` only among those client roles.
+- **Required Worker rule:** never expose these RPCs directly to a browser and never accept `p_actor_id` from request JSON. The Worker must verify the JWT, derive the subject from the verified token, fetch trusted staff roles, check the exact action capability, and pass only that verified subject as actor ID. Keep the service secret server-side only.
+- The draft-save RPC resets source evidence to `unverified`; the separate verification RPC records the verifier and timestamp; publish requires verified evidence and a future expiry. These workflow invariants must be retained in any Manager API implementation.
+- This was a read-only production metadata review. No RPC, grant, policy, table, row, secret or function was changed. No live applicant or CV data was read.
