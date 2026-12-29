@@ -13,7 +13,7 @@ test("queries only role for the authenticated user ID", async () => {
     ...config,
     fetchImpl: async (url, options) => {
       request = { url: new URL(url), options };
-      return { ok: true, json: async () => [{ role: "reviewer" }] };
+      return new Response(JSON.stringify([{ role: "reviewer" }]), { status: 200 });
     }
   });
 
@@ -35,7 +35,7 @@ test("encodes the authenticated user ID as a query parameter", async () => {
     ...config,
     fetchImpl: async url => {
       requestedUrl = new URL(url);
-      return { ok: true, json: async () => [] };
+      return new Response("[]", { status: 200 });
     }
   });
   await store.findRolesForUser("id&select=*");
@@ -67,7 +67,7 @@ test("HTTP errors and malformed response bodies reject", async () => {
 
   const malformed = createSupabaseRoleStore({
     ...config,
-    fetchImpl: async () => ({ ok: true, json: async () => ({ role: "reviewer" }) })
+    fetchImpl: async () => new Response(JSON.stringify({ role: "reviewer" }), { status: 200 })
   });
   await assert.rejects(malformed.findRolesForUser("verified-user"), /invalid_supabase_role_response/);
 });
@@ -78,4 +78,19 @@ test("network errors propagate for the caller to deny access", async () => {
     fetchImpl: async () => { throw new Error("network_down"); }
   });
   await assert.rejects(store.findRolesForUser("verified-user"), /network_down/);
+});
+
+
+test("rejects oversized and excessive role responses", async () => {
+  const oversized = createSupabaseRoleStore({
+    ...config,
+    fetchImpl: async () => new Response("x".repeat(16 * 1024 + 1), { status: 200 })
+  });
+  await assert.rejects(oversized.findRolesForUser("verified-user"), /supabase_role_response_too_large/);
+
+  const excessive = createSupabaseRoleStore({
+    ...config,
+    fetchImpl: async () => new Response(JSON.stringify(Array.from({ length: 33 }, () => ({ role: "reviewer" }))), { status: 200 })
+  });
+  await assert.rejects(excessive.findRolesForUser("verified-user"), /invalid_supabase_role_response/);
 });
