@@ -56,7 +56,7 @@ export const ROLE_CAPABILITIES = Object.freeze({
   reviewer:["applications:read","applications:update","applications:cv:read","applications:notes:write","jobs:drafts:read","jobs:drafts:write","sources:verify"],
   publisher:["applications:read","applications:update","jobs:drafts:read","jobs:drafts:write","jobs:publish","jobs:close","sources:verify"],
   system_admin:["applications:read","applications:update","applications:cv:read","applications:notes:write","jobs:drafts:read","jobs:drafts:write","jobs:publish","jobs:close","sources:verify","team:manage"],
-  auditor:["applications:read","jobs:drafts:read","audit:read"]
+  auditor:["applications:read","audit:read"]
 });
 export function hasCapability(roles, capability) {
   return Array.isArray(roles) && roles.some(role => Object.hasOwn(ROLE_CAPABILITIES,role) && ROLE_CAPABILITIES[role].includes(capability));
