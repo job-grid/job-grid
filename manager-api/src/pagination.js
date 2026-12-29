@@ -2,6 +2,7 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 50;
 const MAX_CURSOR_LENGTH = 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TIMESTAMP_PATTERN = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-](?:0\\d|1\\d|2[0-3]):[0-5]\\d)$/;
 
 /**
  * Parse a bounded keyset page request.
@@ -57,8 +58,7 @@ export function parseApplicationPageRequest(searchParams) {
   }
 
   const timestamp = Date.parse(decoded.submitted_at);
-  if (!Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString() !== decoded.submitted_at) {
+  if (!TIMESTAMP_PATTERN.test(decoded.submitted_at) || !Number.isFinite(timestamp)) {
     return { ok: false, error: "invalid_cursor" };
   }
 
@@ -84,8 +84,7 @@ export function createApplicationPageCursor(row) {
     throw new Error("invalid_application_page_row");
   }
   const timestamp = Date.parse(row.submitted_at);
-  if (!Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString() !== row.submitted_at) {
+  if (!TIMESTAMP_PATTERN.test(row.submitted_at) || !Number.isFinite(timestamp)) {
     throw new Error("invalid_application_page_row");
   }
   const payload = JSON.stringify({
