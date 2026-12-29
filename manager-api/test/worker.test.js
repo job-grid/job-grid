@@ -192,7 +192,7 @@ test("CORS preflight permits only GET with Authorization", async () => {
   );
   assert.equal(allowed.status, 204);
   assert.equal(allowed.headers.get("access-control-allow-methods"), "GET");
-  assert.equal(allowed.headers.get("access-control-allow-headers"), "Authorization");
+  assert.equal(allowed.headers.get("access-control-allow-headers"), "Authorization, Content-Type");
 
   const denied = await handler.fetch(
     new Request("https://manager-api.example.test/api/staff/session", {
