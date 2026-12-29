@@ -94,3 +94,23 @@ test("rejects oversized and excessive role responses", async () => {
   });
   await assert.rejects(excessive.findRolesForUser("verified-user"), /invalid_supabase_role_response/);
 });
+
+
+test("aborts a stalled Supabase role lookup", async () => {
+  let receivedSignal;
+  const store = createSupabaseRoleStore({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      receivedSignal = options.signal;
+      return await new Promise((resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        }, { once: true });
+      });
+    }
+  });
+  await assert.rejects(store.findRolesForUser("verified-user"), error => error.name === "AbortError");
+  assert.equal(receivedSignal.aborted, true);
+});
