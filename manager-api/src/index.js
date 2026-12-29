@@ -75,7 +75,12 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
         return new Response(null, { status: 204, headers: { ...NO_STORE, ...cors.headers } });
       }
 
-      if (request.method === "GET" && url.pathname === "/api/health") {
+      if (url.pathname === "/api/health") {
+        if (request.method !== "GET") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "GET" }
+          });
+        }
         return Response.json(
           { status: "ok", service: "job-grid-manager-api", mode: "bootstrap" },
           { headers: { ...NO_STORE, ...cors.headers } },
