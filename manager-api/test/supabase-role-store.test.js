@@ -114,3 +114,19 @@ test("aborts a stalled Supabase role lookup", async () => {
   await assert.rejects(store.findRolesForUser("verified-user"), error => error.name === "AbortError");
   assert.equal(receivedSignal.aborted, true);
 });
+
+test("cancels a role response stream as soon as the byte limit is exceeded", async () => {
+  let cancelled = false;
+  const store = createSupabaseRoleStore({
+    ...config,
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(16 * 1024)));
+        controller.enqueue(new TextEncoder().encode("overflow"));
+      },
+      cancel() { cancelled = true; }
+    }), { status: 200 })
+  });
+  await assert.rejects(store.findRolesForUser("verified-user"), /supabase_role_response_too_large/);
+  assert.equal(cancelled, true);
+});
