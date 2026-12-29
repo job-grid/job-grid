@@ -58,3 +58,13 @@
 - Worker handler now supports dependency injection so route allow/deny behavior can be tested with fictional principals and mock auth adapters.
 - GitHub Actions run #23 passed repository tests, lint and syntax checks for the initial route.
 - The route is not deployed. No Supabase secret is configured; no live JWT/JWKS or role lookup has been executed. The next test layer uses synthetic dependencies only.
+
+
+## Manager authentication response bounds and method restrictions (2026-12-29)
+
+- Supabase staff-role lookups now have a five-second abort timeout, reject redirects and responses above 16 KiB, and reject more than 32 returned role rows.
+- JWKS retrieval now rejects redirects and responses above 64 KiB. Both authentication response readers enforce byte limits while streaming and cancel oversized response bodies immediately.
+- Added synthetic tests for timeout cancellation, oversized role/JWKS streams and health endpoint method restrictions.
+- The bootstrap health endpoint now explicitly permits GET only; other methods receive 405 with `Allow: GET`.
+- CI run #42 passed repository tests, lint and syntax checks for streamed response bounds. The subsequent health method restriction tests are pending their own CI run.
+- These changes are limited to the migration branch. No live Supabase requests, production data, secrets, paid resources, database changes, Worker deployment, DNS changes, merge or AppDeploy cutover occurred.
