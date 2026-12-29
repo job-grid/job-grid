@@ -49,3 +49,13 @@ test("auditors remain read-only and publisher cannot manage team", async () => {
   const publisher = { sub: "publisher-user" };
   assert.equal((await authorizeStaffCapability(publisher, "team:manage", { findRolesForUser: async () => [{ role: "publisher" }] })).allowed, false);
 });
+
+test("known non-Manager roles never add capabilities to a mixed role set", async () => {
+  const store = { findRolesForUser: async () => [
+    { role: "source_admin" }, { role: "reviewer" }, { role: "collector" }
+  ] };
+  const principal = { sub: "mixed-role-user", claims: { role: "system_admin" } };
+  assert.equal((await authorizeStaffCapability(principal, "applications:read", store)).allowed, true);
+  assert.equal((await authorizeStaffCapability(principal, "team:manage", store)).allowed, false);
+  assert.equal((await authorizeStaffCapability(principal, "jobs:publish", store)).allowed, false);
+});
