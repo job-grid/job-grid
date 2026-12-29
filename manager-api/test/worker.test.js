@@ -68,6 +68,28 @@ test("reuses auth dependencies for repeated requests in the same Worker environm
   assert.equal(authorizeCalls, 2);
 });
 
+
+test("rebuilds auth dependencies when Worker environment bindings change", async () => {
+  let factoryCalls = 0;
+  const handler = createWorker({
+    createAuth: () => {
+      factoryCalls++;
+      return {
+        authorize: async () => ({
+          allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer"]
+        })
+      };
+    }
+  });
+  for (const requestEnv of [{}, {}]) {
+    const response = await handler.fetch(
+      new Request("https://manager-api.example.test/api/staff/session"), requestEnv,
+    );
+    assert.equal(response.status, 200);
+  }
+  assert.equal(factoryCalls, 2);
+});
+
 test("staff session denies valid identities without the route capability", async () => {
   const handler = createWorker({
     createAuth: () => ({
