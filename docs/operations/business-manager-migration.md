@@ -114,3 +114,12 @@
 - A user with only `source_admin`/`collector` still receives no Manager capabilities. A user with a valid Manager role plus one of these known unrelated roles can now be evaluated using only the Manager role. This does not broaden the capability map.
 - Added synthetic tests for mixed-role access and for unrelated roles alone remaining denied. CI must pass before treating this compatibility correction as validated.
 - No production data or permissions were changed; this is migration-branch code only.
+
+
+## Atomic staff-application audit RPC draft (2026-12-29)
+
+- Added a migration draft defining separate status-change and internal-note RPCs. Each performs the business write and corresponding audit_logs insert in one PostgreSQL transaction; if the audit insert fails, the business write rolls back.
+- Both functions use SECURITY DEFINER with an empty search_path, fully qualified object names, and explicit role checks. Status changes require reviewer, publisher or system_admin. Internal notes require reviewer or system_admin.
+- Both functions are revoked from PUBLIC, anon and authenticated; execution is granted only to service_role. The Worker must still verify the JWT, derive the actor UUID from its verified subject, enforce route capability and never accept an actor ID from browser input.
+- Added static source tests for the security and transaction-shape requirements. These tests do not replace executing the migration against an isolated PostgreSQL staging database or testing rollback behavior.
+- This migration is a draft only. It has not been applied to production or any database. The existing Edge Function remains unchanged. Worker application routes remain disabled until staging validation and an explicit deployment approval.
