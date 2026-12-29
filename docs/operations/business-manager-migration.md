@@ -76,3 +76,14 @@
 - Truthy strings, empty role lists, unknown roles and malformed role entries are denied.
 - Added synthetic route tests for malformed authorization results and missing subjects.
 - No live role lookup, production database change, secret configuration, deployment, merge or cutover was performed.
+
+
+## Production staff-role parity review (2026-12-29)
+
+- Re-read the active production `staff-applications` and `staff-jobs` Edge Function source from the Job-Grid Supabase project (read-only).
+- `staff-applications`: reviewer, publisher, system_admin and auditor can list applications; only reviewer, publisher and system_admin can change status; only reviewer and system_admin can access CV links or add internal notes.
+- `staff-jobs`: reviewer, publisher and system_admin can read the vacancy workspace, save drafts and verify sources; only publisher and system_admin can publish, bulk-publish or close vacancies. Auditor is not accepted by this endpoint.
+- Corrected the Worker capability map so auditor has application-read and audit-read only; auditor no longer receives `jobs:drafts:read`. Added a synthetic assertion for that denial.
+- Existing production `staff-applications` currently attempts status-change and note audit inserts without checking their errors. This remains a known audit-integrity defect in the source function and must be addressed through a separately reviewed atomic change before claiming full parity. No production function was modified.
+- The existing staff role table contains role names but the reviewed function code does not check an active/deactivated flag. Do not invent one; inspect any separate account suspension mechanism before implementing staff deactivation.
+- No live applicant data or CVs were retrieved. No production database, Edge Function, policy, role, secret, DNS, deployment or AppDeploy setting was changed.
