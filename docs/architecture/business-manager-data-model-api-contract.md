@@ -122,3 +122,10 @@ The branch also contains `POST /api/applications/:id/notes`. It accepts only a J
 The Worker now contains `POST /api/applications/:id/status`. It accepts exactly one JSON field, `status`, and validates the same nine status values used by the current production `staff-applications` Edge Function. It requires the existing `applications:update` capability (reviewer, publisher or system_admin), derives the actor UUID from the verified JWT subject, and invokes the service-role-only `manager_staff_application_set_status` RPC. The RPC repeats the role check and commits the status change and audit event in one transaction. Auditor access is denied.
 
 The route and its synthetic tests are migration-branch code only. The RPC remains in the un-applied draft migration; until it is validated and installed in an isolated database, the route safely returns a service-not-ready response. No production migration, data update, deployment or cutover has occurred.
+
+
+### Candidate CV link route (migration branch)
+
+The Worker now contains `POST /api/applications/:id/cv-link`. Only verified reviewers and system admins can use it. The Worker derives the application UUID from the route, looks up `cv_storage_path` itself, and never accepts a storage path from the browser. It signs a link in the private `candidate-cvs` bucket for 60 seconds, validates that the returned URL remains on the configured Supabase origin, then inserts a `candidate_cv_accessed` audit event. The link is returned only after the audit insert succeeds; failures return no link. Responses are no-store and the endpoint does not return CV bytes.
+
+Synthetic tests cover role denial, missing/unsafe paths, short expiry and audit failure. This is branch-only code and has not been exercised against a live CV or deployed. Production storage permissions and audit behavior still require isolated integration validation before cutover.
