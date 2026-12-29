@@ -100,8 +100,9 @@ test("staff session fails closed when the auth dependency throws", async () => {
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("access-control-allow-origin"), "https://jobs-grid.co.ke");
-  assert.deepEqual(await response.json(), { error: "manager_auth_unavailable" });
-  assert.doesNotMatch(await response.clone().text(), /synthetic_upstream_secret_detail/);
+  const body = await response.text();
+  assert.deepEqual(JSON.parse(body), { error: "manager_auth_unavailable" });
+  assert.doesNotMatch(body, /synthetic_upstream_secret_detail/);
 });
 
 test("staff session route is read-only", async () => {
