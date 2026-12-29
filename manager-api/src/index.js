@@ -92,7 +92,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
 
 
       // Internal notes are written only through a transactional, audited RPC.
-      const noteRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/notes$/i.exec(url.pathname);
+      const noteRouteMatch = /^\/api\/applications\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/notes$/i.exec(url.pathname);
       if (noteRouteMatch) {
         if (request.method !== "POST") {
           return Response.json({ error: "method_not_allowed" }, {
@@ -100,6 +100,11 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
           });
         }
         const applicationId = noteRouteMatch[1].toLowerCase();
+        if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) {
+          return Response.json({ error: "content_type_required" }, {
+            status: 415, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
         const declaredLength = Number(request.headers.get("content-length"));
         if (Number.isFinite(declaredLength) && declaredLength > 12 * 1024) {
           return Response.json({ error: "request_too_large" }, {
@@ -192,19 +197,27 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
               p_note: note
             })
           });
-          if (upstream?.status === 404 || upstream?.status === 400) {
-            return Response.json({ error: "notes_service_not_ready" }, {
+          if (!upstream?.ok || upstream.redirected) {
+            let upstreamError = null;
+            try { upstreamError = await upstream.clone().json(); } catch {}
+            const code = typeof upstreamError?.code === "string" ? upstreamError.code : "";
+            if (code === "PGRST202" || code === "PGRST204") {
+              return Response.json({ error: "notes_service_not_ready" }, {
+                status: 503, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            if (upstream.status === 403 || code === "42501") {
+              return Response.json({ error: "staff_access_denied" }, {
+                status: 403, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            if (code === "P0002") {
+              return Response.json({ error: "application_not_found" }, {
+                status: 404, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            return Response.json({ error: "note_save_failed" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
-            });
-          }
-          if (upstream?.status === 42501 || upstream?.status === 403) {
-            return Response.json({ error: "staff_access_denied" }, {
-              status: 403, headers: { ...NO_STORE, ...cors.headers }
-            });
-          }
-          if (upstream?.status === 404) {
-            return Response.json({ error: "application_not_found" }, {
-              status: 404, headers: { ...NO_STORE, ...cors.headers }
             });
           }
           if (!upstream?.ok || upstream.redirected) {
