@@ -3,6 +3,30 @@ const SECRET_KEY_PREFIX = "sb_secret_";
 const MAX_ROLE_RESPONSE_BYTES = 16 * 1024;
 const ROLE_LOOKUP_TIMEOUT_MS = 5000;
 
+async function readBoundedText(response, maxBytes, errorCode) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let result = "";
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel(errorCode).catch(() => {});
+        throw new Error(errorCode);
+      }
+      result += decoder.decode(part.value, { stream: true });
+    }
+    return result + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+
 /**
  * Create a server-only PostgREST role store.
  *
@@ -66,10 +90,7 @@ export function createSupabaseRoleStore({
         if (Number.isFinite(declaredLength) && declaredLength > MAX_ROLE_RESPONSE_BYTES) {
           throw new Error("supabase_role_response_too_large");
         }
-        const body = await response.text();
-        if (body.length > MAX_ROLE_RESPONSE_BYTES) {
-          throw new Error("supabase_role_response_too_large");
-        }
+        const body = await readBoundedText(response, MAX_ROLE_RESPONSE_BYTES, "supabase_role_response_too_large");
         let rows;
         try { rows = JSON.parse(body); } catch {
           throw new Error("invalid_supabase_role_response");
