@@ -65,7 +65,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
       if (isApi && cors.preflight) {
-        if (!["/api/staff/session", "/api/applications"].includes(url.pathname) ||
+        if (!["/api/staff/session", "/api/applications"].includes(url.pathname) && !/^\/api\/applications\/[0-9a-f-]{36}$/i.test(url.pathname) ||
             request.headers.get("access-control-request-method") !== "GET") {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
@@ -87,6 +87,106 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
           { status: "ok", service: "job-grid-manager-api", mode: "bootstrap" },
           { headers: { ...NO_STORE, ...cors.headers } },
         );
+      }
+
+
+      // Application detail uses the same read capability and strict field allowlist.
+      const applicationDetailMatch = /^\/api\/applications\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(url.pathname);
+      if (applicationDetailMatch) {
+        if (request.method !== "GET") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "GET" }
+          });
+        }
+        const applicationId = applicationDetailMatch[1].toLowerCase();
+        let auth;
+        try {
+          auth = authByEnv.get(env);
+          if (!auth) { auth = createAuth(env); authByEnv.set(env, auth); }
+        } catch {
+          return Response.json({ error: "manager_auth_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let result;
+        try { result = await auth.authorize(request, "applications:read"); }
+        catch {
+          return Response.json({ error: "manager_auth_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!result?.principal?.sub || typeof result.principal.sub !== "string") {
+          return Response.json({ error: "unauthorized" }, {
+            status: 401, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (result.allowed !== true || !Array.isArray(result.roles) ||
+            result.roles.length === 0 ||
+            result.roles.some(role => typeof role !== "string" || !Object.hasOwn(ROLE_CAPABILITIES, role))) {
+          return Response.json({ error: "staff_access_denied" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const supabaseUrl = env?.SUPABASE_URL;
+        const secretKey = env?.SUPABASE_SECRET_KEY;
+        let base;
+        try { base = new URL(supabaseUrl); } catch { base = null; }
+        if (!base || base.protocol !== "https:" || !base.hostname.endsWith(".supabase.co") ||
+            typeof secretKey !== "string" || !secretKey.startsWith("sb_secret_")) {
+          return Response.json({ error: "manager_data_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const query = new URL("/rest/v1/candidate_applications", base);
+        query.searchParams.set("select", "id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at");
+        query.searchParams.set("id", `eq.${applicationId}`);
+        query.searchParams.set("limit", "2");
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const upstream = await fetchImpl(query.href, {
+            method: "GET", redirect: "error", signal: controller.signal,
+            headers: { accept: "application/json", apikey: secretKey }
+          });
+          if (!upstream?.ok || upstream.redirected) {
+            return Response.json({ error: "application_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const rows = await upstream.json();
+          if (!Array.isArray(rows) || rows.length > 1) {
+            return Response.json({ error: "application_response_invalid" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          if (rows.length === 0) {
+            return Response.json({ error: "application_not_found" }, {
+              status: 404, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const row = rows[0];
+          if (!row || row.id !== applicationId ||
+              typeof row.cv_storage_path !== "string" && row.cv_storage_path !== null) {
+            return Response.json({ error: "application_response_invalid" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const { cv_storage_path, ...safeRow } = row;
+          return Response.json({
+            application: {
+              id: safeRow.id, job_id: safeRow.job_id, full_name: safeRow.full_name,
+              email: safeRow.email, phone: safeRow.phone, country_code: safeRow.country_code,
+              city: safeRow.city, preferred_destinations: safeRow.preferred_destinations,
+              experience_summary: safeRow.experience_summary, skills: safeRow.skills,
+              status: safeRow.status, submitted_at: safeRow.submitted_at,
+              updated_at: safeRow.updated_at, has_cv: Boolean(cv_storage_path)
+            }
+          }, { headers: { ...NO_STORE, ...cors.headers } });
+        } catch {
+          return Response.json({ error: "application_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        } finally { clearTimeout(timer); }
       }
 
       // Read-only, bounded applications list. All fields and filters are server-owned.
