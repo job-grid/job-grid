@@ -108,3 +108,21 @@ test("applications endpoint fails closed on upstream errors and malformed rows",
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
 });
+
+
+test("application list builds the next cursor without losing PostgreSQL microseconds", async () => {
+  const timestamp = "2026-12-29T10:20:30.123456+00:00";
+  const id = "7f8f4c3d-2a1b-4c5d-8e6f-1234567890ab";
+  const { handler } = makeHandler({ data: {
+    applications: [{ id, submitted_at: timestamp, has_cv: false }],
+    has_more: true
+  } });
+  const response = await handler.fetch(new Request("https://manager-api.example.test/api/applications?limit=1"), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const parsed = new URLSearchParams({ cursor: body.next_cursor });
+  const decoded = JSON.parse(Buffer.from(body.next_cursor, "base64url").toString("utf8"));
+  assert.equal(decoded.submitted_at, timestamp);
+  assert.equal(decoded.id, id);
+  assert.equal(parsed.has("cursor"), true);
+});
