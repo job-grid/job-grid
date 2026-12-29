@@ -308,3 +308,30 @@ test("health endpoint rejects non-GET methods", async () => {
     assert.deepEqual(await response.json(), { error: "method_not_allowed" });
   }
 });
+
+test("staff session rejects truthy non-boolean authorization and malformed role lists", async () => {
+  for (const result of [
+    { allowed: "true", principal: { sub: "fictional-user" }, roles: ["reviewer"] },
+    { allowed: true, principal: { sub: "fictional-user" }, roles: [] },
+    { allowed: true, principal: { sub: "fictional-user" }, roles: ["admin"] },
+    { allowed: true, principal: { sub: "fictional-user" }, roles: ["reviewer", null] }
+  ]) {
+    const handler = createWorker({ createAuth: () => ({ authorize: async () => result }) });
+    const response = await handler.fetch(
+      new Request("https://manager-api.example.test/api/staff/session"), env,
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "staff_access_denied" });
+  }
+});
+
+test("staff session rejects a principal without a verified subject", async () => {
+  const handler = createWorker({
+    createAuth: () => ({ authorize: async () => ({ allowed: true, principal: {}, roles: ["reviewer"] }) })
+  });
+  const response = await handler.fetch(
+    new Request("https://manager-api.example.test/api/staff/session"), env,
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
+});
