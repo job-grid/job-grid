@@ -528,7 +528,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
       // Application detail is fetched and audited in one database transaction.
-      const applicationDetailMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(url.pathname);
+      const applicationDetailMatch = new RegExp("^/api/applications/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$", "i").exec(url.pathname);
       if (applicationDetailMatch) {
         if (request.method !== "GET") {
           return Response.json({ error: "method_not_allowed" }, {
