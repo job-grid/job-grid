@@ -4,8 +4,8 @@ import { parseApplicationPageRequest, createApplicationPageCursor } from "./pagi
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CORS_HEADERS = {
-  "Access-Control-Allow-Methods": "GET",
-  "Access-Control-Allow-Headers": "Authorization",
+  "Access-Control-Allow-Methods": "GET, POST",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
   "Access-Control-Max-Age": "600",
   "Vary": "Origin",
 };
@@ -71,7 +71,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         }
         const requestedHeaders = (request.headers.get("access-control-request-headers") || "")
           .split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
-        if (requestedHeaders.some(value => value !== "authorization")) {
+        if (requestedHeaders.some(value => !["authorization", "content-type"].includes(value))) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
         return new Response(null, { status: 204, headers: { ...NO_STORE, ...cors.headers } });
@@ -89,6 +89,138 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         );
       }
 
+
+
+      // Internal notes are written only through a transactional, audited RPC.
+      const noteRouteMatch = /^\\/api\\/applications\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/notes$/i.exec(url.pathname);
+      if (noteRouteMatch) {
+        if (request.method !== "POST") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "POST" }
+          });
+        }
+        const applicationId = noteRouteMatch[1].toLowerCase();
+        const declaredLength = Number(request.headers.get("content-length"));
+        if (Number.isFinite(declaredLength) && declaredLength > 12 * 1024) {
+          return Response.json({ error: "request_too_large" }, {
+            status: 413, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let body;
+        try {
+          const raw = await request.text();
+          if (new TextEncoder().encode(raw).byteLength > 12 * 1024) {
+            return Response.json({ error: "request_too_large" }, {
+              status: 413, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          body = JSON.parse(raw);
+        } catch {
+          return Response.json({ error: "invalid_request" }, {
+            status: 400, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            Object.keys(body).length !== 1 || !Object.hasOwn(body, "note") ||
+            typeof body.note !== "string") {
+          return Response.json({ error: "invalid_request" }, {
+            status: 400, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const note = body.note.trim();
+        if (note.length < 1 || note.length > 5000) {
+          return Response.json({ error: "invalid_note" }, {
+            status: 422, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let auth;
+        try {
+          auth = authByEnv.get(env);
+          if (!auth) { auth = createAuth(env); authByEnv.set(env, auth); }
+        } catch {
+          return Response.json({ error: "manager_auth_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let result;
+        try { result = await auth.authorize(request, "applications:notes:write"); }
+        catch {
+          return Response.json({ error: "manager_auth_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!result?.principal?.sub || typeof result.principal.sub !== "string") {
+          return Response.json({ error: "unauthorized" }, {
+            status: 401, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (result.allowed !== true || !Array.isArray(result.roles) ||
+            result.roles.length === 0 ||
+            result.roles.some(role => typeof role !== "string" || !Object.hasOwn(ROLE_CAPABILITIES, role))) {
+          return Response.json({ error: "staff_access_denied" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.principal.sub)) {
+          return Response.json({ error: "invalid_staff_identity" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const supabaseUrl = env?.SUPABASE_URL;
+        const secretKey = env?.SUPABASE_SECRET_KEY;
+        let base;
+        try { base = new URL(supabaseUrl); } catch { base = null; }
+        if (!base || base.protocol !== "https:" || !base.hostname.endsWith(".supabase.co") ||
+            typeof secretKey !== "string" || !secretKey.startsWith("sb_secret_")) {
+          return Response.json({ error: "manager_data_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const rpcUrl = new URL("/rest/v1/rpc/manager_staff_application_add_note", base);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const upstream = await fetchImpl(rpcUrl.href, {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers: {
+              accept: "application/json", "content-type": "application/json",
+              apikey: secretKey
+            },
+            body: JSON.stringify({
+              p_actor_id: result.principal.sub,
+              p_application_id: applicationId,
+              p_note: note
+            })
+          });
+          if (upstream?.status === 404 || upstream?.status === 400) {
+            return Response.json({ error: "notes_service_not_ready" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          if (upstream?.status === 42501 || upstream?.status === 403) {
+            return Response.json({ error: "staff_access_denied" }, {
+              status: 403, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          if (upstream?.status === 404) {
+            return Response.json({ error: "application_not_found" }, {
+              status: 404, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          if (!upstream?.ok || upstream.redirected) {
+            return Response.json({ error: "note_save_failed" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          return Response.json({ ok: true }, {
+            headers: { ...NO_STORE, ...cors.headers }
+          });
+        } catch {
+          return Response.json({ error: "note_save_failed" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        } finally { clearTimeout(timer); }
+      }
 
       // Application detail uses the same read capability and strict field allowlist.
       const applicationDetailMatch = /^\/api\/applications\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(url.pathname);
