@@ -73,9 +73,10 @@ test("applications endpoint applies stable keyset cursor and bounded page size",
   const body = await response.json();
   assert.equal(body.applications.length, 1);
   assert.equal(typeof body.next_cursor, "string");
-  const query = new URL(calls[0].url);
-  assert.equal(query.searchParams.get("limit"), "2");
-  assert.match(query.searchParams.get("or"), /submitted_at\.lt\./);
+  const args = JSON.parse(calls[0].options.body);
+  assert.equal(args.p_limit, 1);
+  assert.equal(args.p_cursor_submitted_at, rows[0].submitted_at);
+  assert.equal(args.p_cursor_id, rows[0].id);
 });
 
 test("applications endpoint denies missing or insufficient staff authorization before data access", async () => {
@@ -101,7 +102,11 @@ test("applications endpoint rejects malformed cursors and non-GET methods", asyn
 });
 
 test("applications endpoint fails closed on upstream errors and malformed rows", async () => {
-  for (const options of [{ upstreamStatus: 500 }, { data: [{ ...rows[0], cv_storage_path: 42 }] }]) {
+  for (const options of [
+    { upstreamStatus: 500 },
+    { data: { applications: [{ id: rows[0].id, submitted_at: rows[0].submitted_at,
+      has_cv: true, cv_storage_path: "must-not-return" }], has_more: false } }
+  ]) {
     const { handler } = makeHandler(options);
     const response = await handler.fetch(new Request("https://manager-api.example.test/api/applications"), env);
     assert.equal(response.status, 503);
