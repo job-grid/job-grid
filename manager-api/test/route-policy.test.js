@@ -26,7 +26,7 @@ test("known application routes map to narrow capabilities", () => {
 
 test("vacancy actions retain separate draft, verify, publish and close capabilities", () => {
   assert.equal(findManagerRoutePolicy("POST", "/api/jobs/drafts")?.capability, "jobs:drafts:write");
-  assert.equal(findManagerRoutePolicy("POST", "/api/jobs/abc/draft")?.capability, "jobs:drafts:write");
+  assert.equal(findManagerRoutePolicy("PATCH", "/api/jobs/abc/draft")?.capability, "jobs:drafts:write");
   assert.equal(findManagerRoutePolicy("POST", "/api/jobs/abc/source-verification")?.capability, "sources:verify");
   assert.equal(findManagerRoutePolicy("POST", "/api/jobs/abc/publish")?.capability, "jobs:publish");
   assert.equal(findManagerRoutePolicy("POST", "/api/jobs/abc/close")?.capability, "jobs:close");
