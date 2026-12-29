@@ -1,5 +1,6 @@
 import { createManagerAuthFromEnv } from "./manager-auth-env.js";
 import { ROLE_CAPABILITIES } from "./auth.js";
+import { parseApplicationPageRequest, createApplicationPageCursor } from "./pagination.js";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CORS_HEADERS = {
@@ -43,7 +44,7 @@ function corsForRequest(request, env) {
   };
 }
 
-export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
+export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl = fetch } = {}) {
   // Reuse auth dependencies for the lifetime of this Worker isolate and env
   // binding object. A new env object (including after a binding rotation) gets
   // a fresh resolver and role-store configuration.
@@ -86,6 +87,106 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
           { status: "ok", service: "job-grid-manager-api", mode: "bootstrap" },
           { headers: { ...NO_STORE, ...cors.headers } },
         );
+      }
+
+      // Read-only, bounded applications list. All fields and filters are server-owned.
+      if (url.pathname === "/api/applications") {
+        if (request.method !== "GET") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "GET" }
+          });
+        }
+        const page = parseApplicationPageRequest(url.searchParams);
+        if (!page.ok) {
+          return Response.json({ error: page.error }, {
+            status: 400, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let auth;
+        try {
+          auth = authByEnv.get(env);
+          if (!auth) { auth = createAuth(env); authByEnv.set(env, auth); }
+        } catch {
+          return Response.json({ error: "manager_auth_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        let result;
+        try { result = await auth.authorize(request, "applications:read"); }
+        catch {
+          return Response.json({ error: "manager_auth_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (!result?.principal?.sub || typeof result.principal.sub !== "string") {
+          return Response.json({ error: "unauthorized" }, {
+            status: 401, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (result.allowed !== true || !Array.isArray(result.roles) ||
+            result.roles.length === 0 ||
+            result.roles.some(role => typeof role !== "string" || !Object.hasOwn(ROLE_CAPABILITIES, role))) {
+          return Response.json({ error: "staff_access_denied" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const supabaseUrl = env?.SUPABASE_URL;
+        const secretKey = env?.SUPABASE_SECRET_KEY;
+        let base;
+        try { base = new URL(supabaseUrl); } catch { base = null; }
+        if (!base || base.protocol !== "https:" || !base.hostname.endsWith(".supabase.co") ||
+            typeof secretKey !== "string" || !secretKey.startsWith("sb_secret_")) {
+          return Response.json({ error: "manager_data_not_configured" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const query = new URL("/rest/v1/candidate_applications", base);
+        query.searchParams.set("select", "id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at");
+        query.searchParams.set("order", "submitted_at.desc,id.desc");
+        query.searchParams.set("limit", String(page.limit + 1));
+        if (page.cursor) {
+          query.searchParams.set("or", `(submitted_at.lt.${page.cursor.submitted_at},and(submitted_at.eq.${page.cursor.submitted_at},id.lt.${page.cursor.id}))`);
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const upstream = await fetchImpl(query.href, {
+            method: "GET", redirect: "error", signal: controller.signal,
+            headers: { accept: "application/json", apikey: secretKey }
+          });
+          if (!upstream?.ok || upstream.redirected) {
+            return Response.json({ error: "applications_unavailable" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const rows = await upstream.json();
+          if (!Array.isArray(rows) || rows.length > page.limit + 1 ||
+              rows.some(row => !row || typeof row.id !== "string" ||
+                typeof row.submitted_at !== "string" || typeof row.cv_storage_path !== "string" &&
+                row.cv_storage_path !== null)) {
+            return Response.json({ error: "applications_response_invalid" }, {
+              status: 503, headers: { ...NO_STORE, ...cors.headers }
+            });
+          }
+          const hasMore = rows.length > page.limit;
+          const selected = rows.slice(0, page.limit);
+          const applications = selected.map(({ cv_storage_path, ...row }) => ({
+            id: row.id, job_id: row.job_id, full_name: row.full_name,
+            email: row.email, phone: row.phone, country_code: row.country_code,
+            city: row.city, preferred_destinations: row.preferred_destinations,
+            experience_summary: row.experience_summary, skills: row.skills,
+            status: row.status, submitted_at: row.submitted_at,
+            updated_at: row.updated_at, has_cv: Boolean(cv_storage_path)
+          }));
+          return Response.json({
+            applications,
+            next_cursor: hasMore ? createApplicationPageCursor(selected[selected.length - 1]) : null
+          }, { headers: { ...NO_STORE, ...cors.headers } });
+        } catch {
+          return Response.json({ error: "applications_unavailable" }, {
+            status: 503, headers: { ...NO_STORE, ...cors.headers }
+          });
+        } finally { clearTimeout(timer); }
       }
 
       // Read-only identity check. No application, CV, or profile data is returned.
