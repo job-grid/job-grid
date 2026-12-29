@@ -134,3 +134,15 @@
 - Current Worker remains bootstrap-only: `/api/staff/session` is the only staff route and other `/api/*` routes return 503. No CV route is implemented or enabled. Existing production Edge Function and storage configuration were not changed.
 - CORS currently permits only GET for the bootstrap session endpoint. A future CV POST endpoint needs a narrowly scoped preflight/method/header policy and tests; do not broaden CORS globally.
 - No live CV file, applicant row, signed URL, or applicant personal data was retrieved in this review. This is source review and implementation guidance only; it is not a CV access test.
+
+
+## Candidate application-list pagination review (2026-12-29)
+
+- Re-read the active production `staff-applications` Edge Function. Its GET path sorts by `submitted_at` descending and applies `.limit(100)`; it returns `{ applications, roles }` and does not return a next-page cursor or a total count.
+- Therefore the current endpoint exposes only the first 100 matching applications. It does not provide a way for the Manager client to request older pages. Do not describe this endpoint as a complete application register or use its response as a complete export.
+- The current ordering has no explicit unique tie-breaker. If pagination is added, use deterministic ordering by `submitted_at DESC, id DESC` and an opaque, validated cursor based on both values (or a carefully tested range strategy). Do not rely on `submitted_at` alone because multiple rows can share timestamps.
+- Preserve the existing response privacy rule: remove `cv_storage_path` from every list item and return only a boolean `has_cv`. Never return raw storage paths or signed CV links in the list response. Continue to enforce the application-read capability for every page; do not trust a role list or user ID supplied by the browser.
+- The current production function returns personal application fields (name, email, phone, location, destinations, experience and skills) to authorized staff. A replacement must return only the fields needed by the Manager UI, apply `Cache-Control: no-store`, and avoid logging response bodies or applicant data.
+- Proposed replacement contract (not implemented): `GET /api/applications?limit=...` with a server-capped page size (for example 50), optional opaque `cursor`, and response `{ applications, next_cursor }`. Return `next_cursor: null` only when the server has confirmed there is no next page. Do not expose an applicant total unless a separately authorized and consistently computed count is required by the product.
+- Synthetic tests required before enabling the route: 0 rows; exactly one page; more than one page; duplicate `submitted_at` values; stable traversal without duplicates or omissions while data is unchanged; malformed/oversized cursor rejection; page-size upper bound; auditor allowed to read; unrelated roles denied; no `cv_storage_path` in any item; upstream/database failure returns no partial success.
+- This is a source-level review and documented target contract. No live applicant rows were read, no endpoint was added, and no production database or function was changed.
