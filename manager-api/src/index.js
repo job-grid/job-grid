@@ -686,47 +686,63 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
             status: 503, headers: { ...NO_STORE, ...cors.headers }
           });
         }
-        const query = new URL("/rest/v1/candidate_applications", base);
-        query.searchParams.set("select", "id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at");
-        query.searchParams.set("order", "submitted_at.desc,id.desc");
-        query.searchParams.set("limit", String(page.limit + 1));
-        if (page.cursor) {
-          query.searchParams.set("or", `(submitted_at.lt.${page.cursor.submitted_at},and(submitted_at.eq.${page.cursor.submitted_at},id.lt.${page.cursor.id}))`);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.principal.sub)) {
+          return Response.json({ error: "invalid_staff_identity" }, {
+            status: 403, headers: { ...NO_STORE, ...cors.headers }
+          });
         }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
         try {
-          const upstream = await fetchImpl(query.href, {
-            method: "GET", redirect: "error", signal: controller.signal,
-            headers: { accept: "application/json", apikey: secretKey }
+          const rpcUrl = new URL("/rest/v1/rpc/manager_staff_application_list_page", base);
+          const upstream = await fetchImpl(rpcUrl.href, {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers: {
+              accept: "application/json", "content-type": "application/json",
+              apikey: secretKey
+            },
+            body: JSON.stringify({
+              p_actor_id: result.principal.sub,
+              p_limit: page.limit,
+              p_cursor_submitted_at: page.cursor?.submitted_at ?? null,
+              p_cursor_id: page.cursor?.id ?? null
+            })
           });
           if (!upstream?.ok || upstream.redirected) {
+            let upstreamError = null;
+            try { upstreamError = await upstream.clone().json(); } catch {}
+            const code = typeof upstreamError?.code === "string" ? upstreamError.code : "";
+            if (code === "PGRST202" || code === "PGRST204") {
+              return Response.json({ error: "application_audit_service_not_ready" }, {
+                status: 503, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
+            if (upstream.status === 403 || code === "42501") {
+              return Response.json({ error: "staff_access_denied" }, {
+                status: 403, headers: { ...NO_STORE, ...cors.headers }
+              });
+            }
             return Response.json({ error: "applications_unavailable" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
             });
           }
-          const rows = await upstream.json();
-          if (!Array.isArray(rows) || rows.length > page.limit + 1 ||
-              rows.some(row => !row || typeof row.id !== "string" ||
-                typeof row.submitted_at !== "string" || typeof row.cv_storage_path !== "string" &&
-                row.cv_storage_path !== null)) {
+          const resultPage = await upstream.json();
+          const applications = resultPage?.applications;
+          if (!resultPage || !Array.isArray(applications) ||
+              applications.length > page.limit ||
+              typeof resultPage.has_more !== "boolean" ||
+              applications.some(row => !row || typeof row.id !== "string" ||
+                typeof row.submitted_at !== "string" || typeof row.has_cv !== "boolean" ||
+                Object.hasOwn(row, "cv_storage_path"))) {
             return Response.json({ error: "applications_response_invalid" }, {
               status: 503, headers: { ...NO_STORE, ...cors.headers }
             });
           }
-          const hasMore = rows.length > page.limit;
-          const selected = rows.slice(0, page.limit);
-          const applications = selected.map(({ cv_storage_path, ...row }) => ({
-            id: row.id, job_id: row.job_id, full_name: row.full_name,
-            email: row.email, phone: row.phone, country_code: row.country_code,
-            city: row.city, preferred_destinations: row.preferred_destinations,
-            experience_summary: row.experience_summary, skills: row.skills,
-            status: row.status, submitted_at: row.submitted_at,
-            updated_at: row.updated_at, has_cv: Boolean(cv_storage_path)
-          }));
           return Response.json({
             applications,
-            next_cursor: hasMore ? createApplicationPageCursor(selected[selected.length - 1]) : null
+            next_cursor: resultPage.has_more && applications.length
+              ? createApplicationPageCursor(applications[applications.length - 1])
+              : null
           }, { headers: { ...NO_STORE, ...cors.headers } });
         } catch {
           return Response.json({ error: "applications_unavailable" }, {
