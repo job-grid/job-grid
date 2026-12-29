@@ -123,3 +123,14 @@
 - Both functions are revoked from PUBLIC, anon and authenticated; execution is granted only to service_role. The Worker must still verify the JWT, derive the actor UUID from its verified subject, enforce route capability and never accept an actor ID from browser input.
 - Added static source tests for the security and transaction-shape requirements. These tests do not replace executing the migration against an isolated PostgreSQL staging database or testing rollback behavior.
 - This migration is a draft only. It has not been applied to production or any database. The existing Edge Function remains unchanged. Worker application routes remain disabled until staging validation and an explicit deployment approval.
+
+
+## Private candidate CV access parity review (2026-12-29)
+
+- Re-read the active production `staff-applications` Edge Function source (read-only). CV access is a POST action requiring the verified staff user to hold `reviewer` or `system_admin`; `publisher` and `auditor` are denied.
+- The handler accepts an application UUID, looks up `cv_storage_path` from `candidate_applications` on the server, and never accepts a storage path from the browser. The bucket is `candidate-cvs`; the handler requests a 60-second signed URL and inserts `candidate_cv_accessed` into `audit_logs` before returning the URL. If signing or audit insertion fails, it does not return the link.
+- Required Worker parity: verify the bearer JWT, derive actor ID only from its verified subject, check the exact CV capability, fetch the application row and storage path server-side, create a short-lived signed URL, require a successful audit insert before returning it, and return only the URL plus minimal response metadata. Do not accept a client-provided storage path, expose service credentials, make the bucket public, proxy CV bytes through a base64 endpoint, or send CV contents to AI.
+- Keep signed-link lifetime at 60 seconds unless a separately reviewed security decision changes it. Treat the signed URL as a bearer secret: no application logs, analytics, error messages, or persistent browser storage; avoid caching the response and use `Cache-Control: no-store`.
+- Current Worker remains bootstrap-only: `/api/staff/session` is the only staff route and other `/api/*` routes return 503. No CV route is implemented or enabled. Existing production Edge Function and storage configuration were not changed.
+- CORS currently permits only GET for the bootstrap session endpoint. A future CV POST endpoint needs a narrowly scoped preflight/method/header policy and tests; do not broaden CORS globally.
+- No live CV file, applicant row, signed URL, or applicant personal data was retrieved in this review. This is source review and implementation guidance only; it is not a CV access test.
