@@ -65,8 +65,11 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
       if (isApi && cors.preflight) {
-        if (!["/api/staff/session", "/api/applications"].includes(url.pathname) && !/^\/api\/applications\/[0-9a-f-]{36}$/i.test(url.pathname) ||
-            request.headers.get("access-control-request-method") !== "GET") {
+        const preflightMethod = request.headers.get("access-control-request-method");
+        const getRoute = url.pathname === "/api/staff/session" || url.pathname === "/api/applications" ||
+          /^\/api\/applications\/[0-9a-f-]{36}$/i.test(url.pathname);
+        const notesRoute = /^\/api\/applications\/[0-9a-f-]{36}\/notes$/i.test(url.pathname);
+        if (!(getRoute && preflightMethod === "GET") && !(notesRoute && preflightMethod === "POST")) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
         const requestedHeaders = (request.headers.get("access-control-request-headers") || "")
