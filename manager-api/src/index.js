@@ -4,7 +4,6 @@ import { parseApplicationPageRequest, createApplicationPageCursor } from "./pagi
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CORS_HEADERS = {
-  "Access-Control-Allow-Methods": "GET, POST",
   "Access-Control-Allow-Headers": "Authorization, Content-Type",
   "Access-Control-Max-Age": "600",
   "Vary": "Origin",
@@ -79,7 +78,14 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         if (requestedHeaders.some(value => !["authorization", "content-type"].includes(value))) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
-        return new Response(null, { status: 204, headers: { ...NO_STORE, ...cors.headers } });
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...NO_STORE,
+            ...cors.headers,
+            "Access-Control-Allow-Methods": getRoute ? "GET" : "POST",
+          },
+        });
       }
 
       if (url.pathname === "/api/health") {
