@@ -297,3 +297,14 @@ test("real route composition verifies a synthetic JWT and trusted role lookup", 
   });
   assert.equal(calls.length, 2);
 });
+
+test("health endpoint rejects non-GET methods", async () => {
+  for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+    const response = await worker.fetch(
+      new Request("https://manager-api.example.test/api/health", { method }), env,
+    );
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get("allow"), "GET");
+    assert.deepEqual(await response.json(), { error: "method_not_allowed" });
+  }
+});
