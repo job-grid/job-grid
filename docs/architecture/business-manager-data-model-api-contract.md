@@ -108,3 +108,10 @@ As of commit `24e8fc6854afc12226379b0d1cd10427353d6161`, the migration branch co
 - `GET /api/applications/:id`
 
 Both routes require the server-selected `applications:read` capability, use the Worker-only Supabase secret binding, enforce bounded upstream requests and no-store responses, and return explicit allowlisted application fields. The detail route returns one application and a `has_cv` boolean only; it does not return the private storage path, CV bytes, internal notes or role metadata. These routes have not been deployed or tested against live applicant records. Sensitive detail reads are not yet written to an atomic audit record; do not treat this as a completed production audit trail. CV access remains a separate, unimplemented `applications:cv` route.
+
+
+### Internal application notes route (migration branch)
+
+The branch also contains `POST /api/applications/:id/notes`. It accepts only a JSON object containing a single `note` string (1–5000 characters), requires the server-selected `applications:notes:write` capability, and derives the actor UUID exclusively from the verified JWT subject. The Worker calls the service-role-only `manager_staff_application_add_note` RPC; the RPC repeats the reviewer/system_admin role check and commits the note and audit row in one database transaction. The browser cannot submit an actor ID, author ID, role or storage path.
+
+**Deployment dependency:** the RPC exists only in the un-applied draft migration `20261229000100_atomic_staff_application_audit.sql`. The Worker endpoint deliberately returns a safe service-not-ready error until that function is installed. Do not apply the draft to production: there is no isolated PostgreSQL validation environment on the current free plan. This route is implemented in code but not operational against the live database and has not been deployed.
