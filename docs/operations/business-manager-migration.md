@@ -106,3 +106,11 @@
 - `audit_logs` requires an object-valued `details`, bounded non-empty `action` and `entity_type`, and references `auth.users` with `ON DELETE SET NULL`. `candidate_application_notes` requires a 1–5000 character note and restrictive foreign keys to the application and author.
 - `staff_roles` has no active/deactivated column. Role removal is the only status signal visible in this table; account suspension/deactivation needs separate verification before implementing a staff deactivation feature.
 - These were read-only metadata queries. No role assignments, applicant records, notes, audit entries, functions, grants or schema were changed.
+
+
+## Mixed production staff roles compatibility fix (2026-12-29)
+
+- Production `staff_roles` includes `source_admin` and `collector` for separate workflows. The Manager role loader now ignores only these two explicitly known non-Manager roles while continuing to reject malformed rows and any unknown role value.
+- A user with only `source_admin`/`collector` still receives no Manager capabilities. A user with a valid Manager role plus one of these known unrelated roles can now be evaluated using only the Manager role. This does not broaden the capability map.
+- Added synthetic tests for mixed-role access and for unrelated roles alone remaining denied. CI must pass before treating this compatibility correction as validated.
+- No production data or permissions were changed; this is migration-branch code only.
