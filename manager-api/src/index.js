@@ -1,4 +1,5 @@
 import { createManagerAuthFromEnv } from "./manager-auth-env.js";
+import { ROLE_CAPABILITIES } from "./auth.js";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CORS_HEADERS = {
@@ -117,17 +118,18 @@ export function createWorker({ createAuth = createManagerAuthFromEnv } = {}) {
             status: 503, headers: { ...NO_STORE, ...cors.headers }
           });
         }
-        if (!result || !result.principal) {
+        if (!result || !result.principal || typeof result.principal.sub !== "string" || !result.principal.sub.trim()) {
           return Response.json({ error: "unauthorized" }, {
             status: 401, headers: { ...NO_STORE, ...cors.headers }
           });
         }
-        if (!result.allowed) {
+        if (result.allowed !== true || !Array.isArray(result.roles) ||
+            result.roles.length === 0 ||
+            result.roles.some(role => typeof role !== "string" || !Object.hasOwn(ROLE_CAPABILITIES, role))) {
           return Response.json({ error: "staff_access_denied" }, {
             status: 403, headers: { ...NO_STORE, ...cors.headers }
           });
         }
-
         return Response.json({
           authenticated: true,
           staff: true,
