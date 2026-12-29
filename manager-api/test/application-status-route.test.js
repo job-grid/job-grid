@@ -5,7 +5,7 @@ import { createWorker } from "../src/index.js";
 const appId = "9f8f4c3d-2a1b-4c5d-8e6f-1234567890ab";
 const actorId = "8f8f4c3d-2a1b-4c5d-8e6f-1234567890ab";
 const env = {
-  SUPABASE_URL: "https://tnrdovdhlwitjzecuxa.supabase.co",
+  SUPABASE_URL: "https://tnrdovdhlwitjzecduxa.supabase.co",
   SUPABASE_SECRET_KEY: "sb_secret_synthetic_test_key"
 };
 
