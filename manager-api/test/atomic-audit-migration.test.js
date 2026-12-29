@@ -30,3 +30,9 @@ test("both RPCs are unavailable to public roles and executable only by service_r
   assert.equal((sql.match(/from public, anon, authenticated/g) || []).length, 2);
   assert.equal((sql.match(/to service_role/g) || []).length, 2);
 });
+
+test("status RPC validates the complete existing production status vocabulary", () => {
+  for (const status of ["submitted", "under_review", "shortlisted", "matched", "referred", "interview", "placed", "rejected", "withdrawn"]) {
+    assert.match(sql, new RegExp("'" + status + "'"));
+  }
+});
