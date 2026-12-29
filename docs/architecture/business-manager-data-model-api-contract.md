@@ -66,7 +66,7 @@ Before any import: obtain a supported owner-authorized server-side paginated exp
 | `POST /api/public/applications` | Public | Validate open job and consent; bounded body; PDF/DOC/DOCX and 5 MiB Supabase policy for this existing intake only; rate limits, honeypot/abuse controls and idempotency; private bucket; delete orphaned object on DB failure. Keep distinct from AppDeploy Manager's 1 MiB upload behavior until the product owner explicitly decides parity. |
 | `GET /api/applications?limit=&cursor=` | applications:read | Reviewer/publisher/system_admin/auditor; stable order `submitted_at DESC, id DESC`; bounded page; no CV path, cover letter or unnecessary contact fields in list. |
 | `GET /api/applications/:id` | applications:read | Same read roles; explicit field allowlist and no-store; sensitive detail access should be auditable. |
-| `POST /api/applications/:id/status` | applications:status | Reviewer/publisher/system_admin; strict status enum; atomic status + audit RPC; optimistic concurrency/idempotency policy to be defined. |
+| `POST /api/applications/:id/status` | applications:update | Reviewer/publisher/system_admin; strict status enum; atomic status + audit RPC; optimistic concurrency/idempotency policy to be defined. |
 | `POST /api/applications/:id/notes` | applications:notes | Reviewer/system_admin only; 1–5000 chars; atomic note + audit RPC; never candidate-visible. |
 | `POST /api/applications/:id/cv-link` | applications:cv | Reviewer/system_admin only; derive object path from DB; private bucket; 60-second signed link; audit must commit before link returned; no-store; never accept storage path or return base64. |
 | `POST /api/jobs/drafts`, `PATCH /api/jobs/:id/draft` | jobs:draft | Reviewer/publisher/system_admin; strict schema and allowlist; preserve existing job UUIDs where editing; draft only. |
@@ -115,3 +115,10 @@ Both routes require the server-selected `applications:read` capability, use the 
 The branch also contains `POST /api/applications/:id/notes`. It accepts only a JSON object containing a single `note` string (1–5000 characters), requires the server-selected `applications:notes:write` capability, and derives the actor UUID exclusively from the verified JWT subject. The Worker calls the service-role-only `manager_staff_application_add_note` RPC; the RPC repeats the reviewer/system_admin role check and commits the note and audit row in one database transaction. The browser cannot submit an actor ID, author ID, role or storage path.
 
 **Deployment dependency:** the RPC exists only in the un-applied draft migration `20261229000100_atomic_staff_application_audit.sql`. The Worker endpoint deliberately returns a safe service-not-ready error until that function is installed. Do not apply the draft to production: there is no isolated PostgreSQL validation environment on the current free plan. This route is implemented in code but not operational against the live database and has not been deployed.
+
+
+### Atomic application status route (migration branch)
+
+The Worker now contains `POST /api/applications/:id/status`. It accepts exactly one JSON field, `status`, and validates the same nine status values used by the current production `staff-applications` Edge Function. It requires the existing `applications:update` capability (reviewer, publisher or system_admin), derives the actor UUID from the verified JWT subject, and invokes the service-role-only `manager_staff_application_set_status` RPC. The RPC repeats the role check and commits the status change and audit event in one transaction. Auditor access is denied.
+
+The route and its synthetic tests are migration-branch code only. The RPC remains in the un-applied draft migration; until it is validated and installed in an isolated database, the route safely returns a service-not-ready response. No production migration, data update, deployment or cutover has occurred.
