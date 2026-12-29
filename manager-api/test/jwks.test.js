@@ -5,12 +5,13 @@ import { createJwksResolver } from "../src/jwks.js";
 const rsa = { kid: "rsa-1", kty: "RSA", use: "sig", alg: "RS256", n: "AQ", e: "AQAB" };
 const ec = { kid: "ec-1", kty: "EC", crv: "P-256", x: "AQ", y: "AQ", use: "sig", alg: "ES256" };
 function response(payload, options = {}) {
-  return {
-    ok: options.ok ?? true,
-    redirected: options.redirected ?? false,
-    headers: { get: name => name === "content-length" ? (options.length ?? null) : "application/json" },
-    text: async () => options.body ?? JSON.stringify(payload)
-  };
+  const headers = { "content-type": "application/json" };
+  if (options.length !== undefined) headers["content-length"] = String(options.length);
+  const result = new Response(options.body ?? JSON.stringify(payload), {
+    status: options.ok === false ? 503 : 200, headers
+  });
+  if (options.redirected) Object.defineProperty(result, "redirected", { value: true });
+  return result;
 }
 test("loads supported keys from configured HTTPS issuer and caches them", async () => {
   let calls = 0;
@@ -56,4 +57,20 @@ test("does not accept duplicate ids or unsupported signing keys", async () => {
 test("unknown keys fail closed after a refresh", async () => {
   const resolver = createJwksResolver({ issuer: "https://example.test", fetchImpl: async () => response({ keys: [rsa] }) });
   await assert.rejects(resolver.resolve("missing", "RS256"), /signing_key_not_found/);
+});
+
+test("cancels a JWKS stream as soon as the byte limit is exceeded", async () => {
+  let cancelled = false;
+  const resolver = createJwksResolver({
+    issuer: "https://example.test",
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(64 * 1024)));
+        controller.enqueue(new TextEncoder().encode("overflow"));
+      },
+      cancel() { cancelled = true; }
+    }), { status: 200 })
+  });
+  await assert.rejects(resolver.getJwks(), /jwks_response_too_large/);
+  assert.equal(cancelled, true);
 });
