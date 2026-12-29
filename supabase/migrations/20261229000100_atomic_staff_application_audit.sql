@@ -107,3 +107,70 @@ revoke all on function public.manager_staff_application_set_status(uuid, uuid, t
 revoke all on function public.manager_staff_application_add_note(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.manager_staff_application_set_status(uuid, uuid, text) to service_role;
 grant execute on function public.manager_staff_application_add_note(uuid, uuid, text) to service_role;
+
+-- Read a candidate application and write its access audit event atomically.
+-- Only the Worker invokes this service-role-only function after verifying the JWT.
+create or replace function public.manager_staff_application_read_detail(
+  p_actor_id uuid,
+  p_application_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_application jsonb;
+begin
+  if p_actor_id is null or p_application_id is null then
+    raise exception using errcode = '22023', message = 'actor_and_application_required';
+  end if;
+
+  if not exists (
+    select 1 from public.staff_roles sr
+    where sr.user_id = p_actor_id
+      and sr.role in ('reviewer', 'publisher', 'system_admin', 'auditor')
+  ) then
+    raise exception using errcode = '42501', message = 'staff_application_read_permission_required';
+  end if;
+
+  select pg_catalog.jsonb_build_object(
+    'id', ca.id,
+    'job_id', ca.job_id,
+    'full_name', ca.full_name,
+    'email', ca.email,
+    'phone', ca.phone,
+    'country_code', ca.country_code,
+    'city', ca.city,
+    'preferred_destinations', ca.preferred_destinations,
+    'experience_summary', ca.experience_summary,
+    'skills', ca.skills,
+    'status', ca.status,
+    'submitted_at', ca.submitted_at,
+    'updated_at', ca.updated_at,
+    'has_cv', (ca.cv_storage_path is not null and ca.cv_storage_path <> '')
+  )
+  into v_application
+  from public.candidate_applications ca
+  where ca.id = p_application_id;
+
+  if v_application is null then
+    raise exception using errcode = 'P0002', message = 'application_not_found';
+  end if;
+
+  insert into public.audit_logs (
+    actor_id, action, entity_type, entity_id, details
+  ) values (
+    p_actor_id,
+    'candidate_application_detail_viewed',
+    'candidate_application',
+    p_application_id::text,
+    '{}'::jsonb
+  );
+
+  return v_application;
+end;
+$function$;
+
+revoke all on function public.manager_staff_application_read_detail(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.manager_staff_application_read_detail(uuid, uuid) to service_role;
