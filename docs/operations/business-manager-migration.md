@@ -68,3 +68,11 @@
 - The bootstrap health endpoint now explicitly permits GET only; other methods receive 405 with `Allow: GET`.
 - CI run #42 passed repository tests, lint and syntax checks for streamed response bounds. The subsequent health method restriction tests are pending their own CI run.
 - These changes are limited to the migration branch. No live Supabase requests, production data, secrets, paid resources, database changes, Worker deployment, DNS changes, merge or AppDeploy cutover occurred.
+
+
+## Strict Worker authorization result validation (2026-12-29)
+
+- The staff session route now requires `allowed === true`, a non-empty verified subject, and a non-empty list containing only explicitly approved Manager roles before returning staff access.
+- Truthy strings, empty role lists, unknown roles and malformed role entries are denied.
+- Added synthetic route tests for malformed authorization results and missing subjects.
+- No live role lookup, production database change, secret configuration, deployment, merge or cutover was performed.
