@@ -35,12 +35,12 @@ function formRequest() {
 }
 
 function fakeSupabaseFetch() {
-  return async url => {
+  return async (url, options = {}) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/rest/v1/country_options") {
       return Response.json([{ code: "KE" }]);
     }
-    if (parsed.pathname === "/rest/v1/candidate_applications") {
+    if (parsed.pathname === "/rest/v1/candidate_applications" && options.method === "GET") {
       return Response.json([]);
     }
     if (parsed.pathname.startsWith("/storage/v1/object/candidate-cvs/")) {
