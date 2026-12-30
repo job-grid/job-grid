@@ -110,6 +110,31 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
 
 
 
+      // Lightweight abuse guard for API calls. Cloudflare supplies CF-Connecting-IP
+      // at the edge; this in-memory window is intentionally only a best-effort
+      // per-isolate backstop, never the sole production rate-limit control.
+      if (isApi) {
+        const now = Date.now();
+        const clientKey = request.headers.get("cf-connecting-ip") || "unknown-client";
+        let window = requestWindows.get(clientKey);
+        if (!window || now - window.startedAt >= RATE_LIMIT_WINDOW_MS) {
+          if (requestWindows.size >= RATE_LIMIT_MAX_KEYS && !requestWindows.has(clientKey)) {
+            const oldestKey = requestWindows.keys().next().value;
+            if (oldestKey !== undefined) requestWindows.delete(oldestKey);
+          }
+          window = { startedAt: now, count: 0 };
+          requestWindows.set(clientKey, window);
+        }
+        window.count += 1;
+        if (window.count > RATE_LIMIT_MAX_REQUESTS) {
+          const retryAfter = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - window.startedAt)) / 1000));
+          return Response.json({ error: "rate_limit_exceeded" }, {
+            status: 429,
+            headers: { ...NO_STORE, ...cors.headers, "Retry-After": String(retryAfter) }
+          });
+        }
+      }
+
       // Public candidate application submission. Multipart is capped and validated
       // before any database or private-storage operation.
       if (url.pathname === "/api/public/applications") {
@@ -140,31 +165,6 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
             : { error: result.error },
           { status: result.status, headers: { ...NO_STORE, ...cors.headers } },
         );
-      }
-
-      // Lightweight abuse guard for API calls. Cloudflare supplies CF-Connecting-IP
-      // at the edge; this in-memory window is intentionally only a best-effort
-      // per-isolate backstop, never the sole production rate-limit control.
-      if (isApi) {
-        const now = Date.now();
-        const clientKey = request.headers.get("cf-connecting-ip") || "unknown-client";
-        let window = requestWindows.get(clientKey);
-        if (!window || now - window.startedAt >= RATE_LIMIT_WINDOW_MS) {
-          if (requestWindows.size >= RATE_LIMIT_MAX_KEYS && !requestWindows.has(clientKey)) {
-            const oldestKey = requestWindows.keys().next().value;
-            if (oldestKey !== undefined) requestWindows.delete(oldestKey);
-          }
-          window = { startedAt: now, count: 0 };
-          requestWindows.set(clientKey, window);
-        }
-        window.count += 1;
-        if (window.count > RATE_LIMIT_MAX_REQUESTS) {
-          const retryAfter = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - window.startedAt)) / 1000));
-          return Response.json({ error: "rate_limit_exceeded" }, {
-            status: 429,
-            headers: { ...NO_STORE, ...cors.headers, "Retry-After": String(retryAfter) }
-          });
-        }
       }
 
       // CV access is restricted to reviewers/system admins and audited before link release.
