@@ -353,3 +353,44 @@ test("staff session rejects a principal without a verified subject", async () =>
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
 });
+
+
+test("API abuse guard returns 429 with Retry-After after the per-isolate threshold", async () => {
+  const handler = createWorker();
+  let limited;
+  for (let i = 0; i < 121; i++) {
+    limited = await handler.fetch(
+      new Request("https://manager-api.example.test/api/unknown", {
+        headers: { "cf-connecting-ip": "203.0.113.10" }
+      }),
+      env,
+    );
+  }
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("retry-after") !== null, true);
+  assert.equal(limited.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await limited.json(), { error: "rate_limit_exceeded" });
+});
+
+test("API abuse guard isolates client IPs and does not rate-limit non-API paths", async () => {
+  const handler = createWorker();
+  let firstClientResponse;
+  for (let i = 0; i < 120; i++) {
+    firstClientResponse = await handler.fetch(
+      new Request("https://manager-api.example.test/api/unknown", {
+        headers: { "cf-connecting-ip": "203.0.113.11" }
+      }),
+      env,
+    );
+  }
+  assert.equal(firstClientResponse.status, 503);
+  const otherClient = await handler.fetch(
+    new Request("https://manager-api.example.test/api/unknown", {
+      headers: { "cf-connecting-ip": "203.0.113.12" }
+    }),
+    env,
+  );
+  assert.equal(otherClient.status, 503);
+  const nonApi = await handler.fetch(new Request("https://manager-api.example.test/health"), env);
+  assert.equal(nonApi.status, 404);
+});
