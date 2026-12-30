@@ -63,6 +63,7 @@ export async function submitPublicApplication({
   let uploadedPath = null;
 
   const call = async (path, options = {}) => fetchImpl(new URL(path, base).href, {
+    method: options.method || "GET",
     ...options,
     redirect: "error",
     signal: controller.signal,
