@@ -48,6 +48,12 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
   // binding object. A new env object (including after a binding rotation) gets
   // a fresh resolver and role-store configuration.
   const authByEnv = new WeakMap();
+  // Best-effort per-isolate guard only. It is not a distributed rate limiter;
+  // production must add Cloudflare edge rate limiting before public cutover.
+  const requestWindows = new Map();
+  const RATE_LIMIT_WINDOW_MS = 60_000;
+  const RATE_LIMIT_MAX_REQUESTS = 120;
+  const RATE_LIMIT_MAX_KEYS = 10_000;
 
   return {
     async fetch(request, env) {
@@ -101,6 +107,31 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
 
+
+      // Lightweight abuse guard for API calls. Cloudflare supplies CF-Connecting-IP
+      // at the edge; this in-memory window is intentionally only a best-effort
+      // per-isolate backstop, never the sole production rate-limit control.
+      if (isApi) {
+        const now = Date.now();
+        const clientKey = request.headers.get("cf-connecting-ip") || "unknown-client";
+        let window = requestWindows.get(clientKey);
+        if (!window || now - window.startedAt >= RATE_LIMIT_WINDOW_MS) {
+          if (requestWindows.size >= RATE_LIMIT_MAX_KEYS && !requestWindows.has(clientKey)) {
+            const oldestKey = requestWindows.keys().next().value;
+            if (oldestKey !== undefined) requestWindows.delete(oldestKey);
+          }
+          window = { startedAt: now, count: 0 };
+          requestWindows.set(clientKey, window);
+        }
+        window.count += 1;
+        if (window.count > RATE_LIMIT_MAX_REQUESTS) {
+          const retryAfter = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - window.startedAt)) / 1000));
+          return Response.json({ error: "rate_limit_exceeded" }, {
+            status: 429,
+            headers: { ...NO_STORE, ...cors.headers, "Retry-After": String(retryAfter) }
+          });
+        }
+      }
 
       // CV access is restricted to reviewers/system admins and audited before link release.
       const cvRouteMatch = new RegExp("^/api/applications/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/cv-link$", "i").exec(url.pathname);
