@@ -28,7 +28,7 @@ function response(body, status = 200) {
   return new Response(body === null ? null : JSON.stringify(body), { status });
 }
 
-function createFetch({ failInsert = false, failCleanup = false } = {}) {
+function createFetch({ failInsert = false, failCleanup = false, throwInsert = false } = {}) {
   const calls = [];
   const fetchImpl = async (url, options) => {
     const parsed = new URL(url);
@@ -45,6 +45,7 @@ function createFetch({ failInsert = false, failCleanup = false } = {}) {
       return response({});
     }
     if (parsed.pathname === "/rest/v1/candidate_applications" && options.method === "POST") {
+      if (throwInsert) throw new Error("synthetic network timeout after request");
       return failInsert ? response({ message: "synthetic failure" }, 500) : response(null, 201);
     }
     if (parsed.pathname === "/storage/v1/object/candidate-cvs" && options.method === "DELETE") {
@@ -97,4 +98,13 @@ test("does not expose CV storage path or applicant details in the response", asy
   const { fetchImpl } = createFetch();
   const result = await submitPublicApplication({ fields, env, fetchImpl });
   assert.deepEqual(Object.keys(result).sort(), ["ok", "status"]);
+});
+
+test("does not delete a CV when the application insert outcome is ambiguous", async () => {
+  const { fetchImpl, calls } = createFetch({ throwInsert: true });
+  const result = await submitPublicApplication({ fields, env, fetchImpl });
+  assert.deepEqual(result, { ok: false, status: 503, error: "application_service_unavailable" });
+  assert.ok(calls.some(call => call.options.method === "POST" &&
+    call.url.pathname === "/rest/v1/candidate_applications"));
+  assert.equal(calls.some(call => call.options.method === "DELETE"), false);
 });
