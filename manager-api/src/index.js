@@ -78,6 +78,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         const notesRoute = /^\/api\/applications\/[0-9a-f-]{36}\/notes$/i.test(url.pathname);
         const statusRoute = /^\/api\/applications\/[0-9a-f-]{36}\/status$/i.test(url.pathname);
         const cvRoute = /^\/api\/applications\/[0-9a-f-]{36}\/cv-link$/i.test(url.pathname);
+        const publicApplicationRoute = url.pathname === "/api/public/applications";
         if (!(getRoute && preflightMethod === "GET") && !((notesRoute || statusRoute || cvRoute || publicApplicationRoute) && preflightMethod === "POST")) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
