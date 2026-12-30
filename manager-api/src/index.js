@@ -1,6 +1,8 @@
 import { createManagerAuthFromEnv } from "./manager-auth-env.js";
 import { ROLE_CAPABILITIES } from "./auth.js";
 import { parseApplicationPageRequest, createApplicationPageCursor } from "./pagination.js";
+import { parsePublicApplicationMultipart } from "./public-application.js";
+import { submitPublicApplication } from "./public-application-service.js";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CORS_HEADERS = {
@@ -76,7 +78,7 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
         const notesRoute = /^\/api\/applications\/[0-9a-f-]{36}\/notes$/i.test(url.pathname);
         const statusRoute = /^\/api\/applications\/[0-9a-f-]{36}\/status$/i.test(url.pathname);
         const cvRoute = /^\/api\/applications\/[0-9a-f-]{36}\/cv-link$/i.test(url.pathname);
-        if (!(getRoute && preflightMethod === "GET") && !((notesRoute || statusRoute || cvRoute) && preflightMethod === "POST")) {
+        if (!(getRoute && preflightMethod === "GET") && !((notesRoute || statusRoute || cvRoute || publicApplicationRoute) && preflightMethod === "POST")) {
           return new Response(null, { status: 403, headers: { ...NO_STORE, Vary: "Origin" } });
         }
         const requestedHeaders = (request.headers.get("access-control-request-headers") || "")
@@ -107,6 +109,38 @@ export function createWorker({ createAuth = createManagerAuthFromEnv, fetchImpl 
       }
 
 
+
+      // Public candidate application submission. Multipart is capped and validated
+      // before any database or private-storage operation.
+      if (url.pathname === "/api/public/applications") {
+        if (request.method !== "POST") {
+          return Response.json({ error: "method_not_allowed" }, {
+            status: 405, headers: { ...NO_STORE, ...cors.headers, Allow: "POST" }
+          });
+        }
+        const parsed = await parsePublicApplicationMultipart(request);
+        if (!parsed.ok) {
+          return Response.json({ error: parsed.error }, {
+            status: parsed.status, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        if (parsed.honeypot) {
+          return Response.json({ ok: true }, {
+            status: 200, headers: { ...NO_STORE, ...cors.headers }
+          });
+        }
+        const result = await submitPublicApplication({
+          fields: parsed.fields,
+          env,
+          fetchImpl,
+        });
+        return Response.json(
+          result.ok
+            ? { ok: true, message: "Your application has been received by Job Grid." }
+            : { error: result.error },
+          { status: result.status, headers: { ...NO_STORE, ...cors.headers } },
+        );
+      }
 
       // Lightweight abuse guard for API calls. Cloudflare supplies CF-Connecting-IP
       // at the edge; this in-memory window is intentionally only a best-effort
