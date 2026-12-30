@@ -61,6 +61,7 @@ export async function submitPublicApplication({
   const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   const headers = { apikey: secretKey, accept: "application/json" };
   let uploadedPath = null;
+  let insertAttempted = false;
 
   const call = async (path, options = {}) => fetchImpl(new URL(path, base).href, {
     method: options.method || "GET",
@@ -144,6 +145,7 @@ export async function submitPublicApplication({
     }
     uploadedPath = storagePath;
 
+    insertAttempted = true;
     const insertResponse = await call("/rest/v1/candidate_applications", {
       method: "POST",
       headers: {
@@ -179,7 +181,7 @@ export async function submitPublicApplication({
 
     return { ok: true, status: 201 };
   } catch {
-    if (uploadedPath) {
+    if (uploadedPath && !insertAttempted) {
       await call("/storage/v1/object/candidate-cvs", {
         method: "DELETE",
         headers: { "content-type": "application/json" },
