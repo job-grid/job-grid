@@ -64,6 +64,12 @@ export async function parsePublicApplicationMultipart(request) {
     return typeof value === "string" ? value.trim().slice(0, max) : "";
   };
 
+  // Match the existing public endpoint: bots tripping the honeypot receive
+  // a neutral success response before normal fields or CV are required.
+  if (clean("website", 200)) {
+    return { ok: true, honeypot: true };
+  }
+
   const cv = form.get("cv");
   if (!isFile(cv) || cv.size < 1 || cv.size > MAX_CV_BYTES) {
     return { ok: false, status: 422, error: "invalid_cv_size" };
@@ -94,10 +100,6 @@ export async function parsePublicApplicationMultipart(request) {
   const skills = clean("skills", 3_000);
   const jobId = clean("job_id", 80);
   const consent = form.get("consent") === "on";
-
-  if (clean("website", 200)) {
-    return { ok: true, honeypot: true };
-  }
 
   if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       phone.length < 7 || !/^[A-Z]{2}$/.test(countryCode) ||
