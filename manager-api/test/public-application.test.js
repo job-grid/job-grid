@@ -80,7 +80,7 @@ test("rejects a CV whose extension and binary signature do not agree", async () 
 });
 
 test("honeypot returns a fake accepted result without normalized applicant fields", async () => {
-  const entries = validEntries();
+  const entries = validEntries().filter(([key]) => key !== "cv");
   entries.push(["website", "bot-filled"]);
   const result = await parsePublicApplicationMultipart(request(entries));
   assert.deepEqual(result, { ok: true, honeypot: true });
