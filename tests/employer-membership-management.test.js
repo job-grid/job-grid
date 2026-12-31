@@ -23,6 +23,7 @@ test("only active organisation owners and admins may manage memberships", () => 
 test("last active owner cannot be suspended or revoked", () => {
   assert.match(sql, /An organisation must retain at least one active owner/);
   assert.match(sql, /v_owner_count < 1/);
+  assert.match(sql, /v_old_role = 'owner'.*p_member_role <> 'owner'/s);
 });
 
 test("membership changes are audited in the same transaction without member PII", () => {
