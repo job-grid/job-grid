@@ -35,6 +35,8 @@ Deno.serve(async (req) => {
 
   if (req.method === "GET") {
     const params = new URL(req.url).searchParams;
+    // The workspace entry point needs an authorization check, not a copy of candidate PII.
+    if (params.get("verify") === "1") return json(200, { roles, staff_verified: true });
     const rawLimit = Number(params.get("limit") ?? "50");
     const rawOffset = Number(params.get("offset") ?? "0");
     if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
