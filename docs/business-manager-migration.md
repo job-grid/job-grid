@@ -1,0 +1,58 @@
+# Job-Grid Business Manager migration
+
+## Goal
+
+Replace the separate AppDeploy Business Manager with a native, first-party Job-Grid workspace at `/business`. Production must operate using GitHub as source of truth, Cloudflare Pages/Workers for hosting and routing, and the existing Job-Grid Supabase project for authentication, PostgreSQL and private file storage. AppDeploy is a temporary source only.
+
+## Source inventory
+
+The AppDeploy app currently stores records in `jobgrid_records` with record types `job`, `employer`, `application`, `campaign` and `payment`. Application CVs are in private AppDeploy Storage under `private-applications/`. Application records can include `aiScreening` output and related metadata. Staff roles are managed separately by AppDeploy Roles and include `staff` and `admin`.
+
+Source features identified in the AppDeploy UI/API:
+- Dashboard and recent activity
+- Job adverts and employer records
+- Candidate applications and private CV access
+- Evidence-based AI screening
+- Recruitment reports
+- AI job advert drafting
+- Advertising campaigns
+- Payment records
+- Staff roles and invitation links
+
+## Destination mapping (design only; no production schema/data change)
+
+| AppDeploy source | Job-Grid destination | Migration rule |
+|---|---|---|
+| job records | `jobs` | Map only after checking all required destination columns and publication workflow. Preserve source ID and original status. |
+| employer records | new employer organisation/contact model | Do not put employer PII into public job rows. Define scoped access and RLS first. |
+| application records | `candidate_applications` or a dedicated legacy import table | Map candidate fields, status and job reference; preserve original payload and source ID. Do not force incompatible fields into existing columns. |
+| CV files | private `candidate-cvs` Storage bucket | Copy bytes, verify size/type/checksum, retain private ACL and source path mapping. |
+| AI screening | dedicated screening record or JSON field with audit metadata | Preserve full source result and timestamp; AI output is advisory only. |
+| campaigns | new campaign and delivery model | Rebuild AppDeploy-specific scheduling/AI capabilities natively. |
+| payments | private payment ledger | Import as historical records only; do not claim provider settlement or recreate credentials. |
+| staff and invites | existing `staff_roles` plus explicit invite workflow | Never automatically elevate AppDeploy admins to system_admin; map and approve identities individually. |
+
+## Required migration safeguards
+
+1. Export using paginated source reads and paginated storage listings. Never rely on the first 100 records.
+2. Keep a source-to-destination ID map and make every import idempotent.
+3. Store a checkpoint per completed page and record type.
+4. Preserve source records and files until destination reconciliation is signed off.
+5. Do not log candidate names, emails, phone numbers, CV text or file contents.
+6. Keep CVs private; issue short-lived signed URLs only after server-side role checks and audit logging.
+7. Validate MIME type, extension, size and file checksum after transfer.
+8. Reconcile counts by type, source IDs, CV count, missing files, duplicates and failed records.
+9. Keep AppDeploy online as rollback until the new workspace passes end-to-end verification.
+10. Do not run production migrations, import records, change DNS, deploy or disable AppDeploy as part of this foundation PR.
+
+## Current foundation
+
+The `/business` route is a restricted entry point using the existing Supabase staff session and server-verified staff roles. It links to current first-party Job-Grid job, employer-submission and application review workflows. The remaining AppDeploy-only features are clearly marked as not yet migrated; no fake or incomplete controls are presented as operational.
+
+## Next implementation slices
+
+1. Add a server-side business API with explicit permission matrix and pagination.
+2. Add private employer, campaign, payment-ledger and AI screening data models after schema and RLS review.
+3. Build the full dashboard, employer CRM, campaign, payment and team workflows.
+4. Build a paginated, resumable source export and secure import pipeline for records and CVs.
+5. Test reconciliation, permissions, audit trails and recovery before a separately approved production migration.
