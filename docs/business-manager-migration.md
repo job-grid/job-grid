@@ -24,13 +24,24 @@ Source features identified in the AppDeploy UI/API:
 | AppDeploy source | Job-Grid destination | Migration rule |
 |---|---|---|
 | job records | `jobs` | Map only after checking all required destination columns and publication workflow. Preserve source ID and original status. |
-| employer records | new employer organisation/contact model | Do not put employer PII into public job rows. Define scoped access and RLS first. |
+| employer records | `employer_organizations` and `employer_contacts` | Private CRM tables; company PII is kept out of public job rows. RLS is enabled and browser access is revoked. |
 | application records | `candidate_applications` or a dedicated legacy import table | Map candidate fields, status and job reference; preserve original payload and source ID. Do not force incompatible fields into existing columns. |
 | CV files | private `candidate-cvs` Storage bucket | Copy bytes, verify size/type/checksum, retain private ACL and source path mapping. |
 | AI screening | dedicated screening record or JSON field with audit metadata | Preserve full source result and timestamp; AI output is advisory only. |
 | campaigns | new campaign and delivery model | Rebuild AppDeploy-specific scheduling/AI capabilities natively. |
 | payments | private payment ledger | Import as historical records only; do not claim provider settlement or recreate credentials. |
 | staff and invites | existing `staff_roles` plus explicit invite workflow | Never automatically elevate AppDeploy admins to system_admin; map and approve identities individually. |
+
+## Employer CRM foundation added to PR #107
+
+A reviewed migration file now defines four private tables without applying them to production:
+
+- `employer_organizations`: company identity, location and verification state.
+- `employer_memberships`: organisation-scoped owner/admin/recruiter/viewer membership.
+- `employer_contacts`: private contact names, email addresses and phone numbers.
+- `employer_job_links`: private association between an employer and a Job-Grid vacancy.
+
+All four tables enable RLS, revoke direct access from `anon` and `authenticated`, and grant table access only to `service_role`. Membership roles are separate from Job-Grid staff roles. A future trusted Edge Function must verify the user's active membership and organisation scope before any CRM read or write. No existing jobs, applications or submissions are modified by this migration.
 
 ## Required migration safeguards
 
