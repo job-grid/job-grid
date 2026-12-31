@@ -17,6 +17,8 @@ test("contact mutations enforce active organisation-scoped membership", () => {
   assert.match(sql, /membership_status = 'active'/);
   assert.match(sql, /v_role NOT IN \('owner','admin','recruiter'\)/);
   assert.match(sql, /WHERE id = p_contact_id AND employer_id = p_employer_id/);
+  assert.match(sql, /one-primary-contact invariant/);
+  assert.match(sql, /AND is_primary = true/);
 });
 
 test("contact changes and audit records are committed in one database transaction", () => {
