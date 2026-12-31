@@ -86,6 +86,12 @@ BEGIN
   IF v_role IS NULL OR v_role NOT IN ('owner','admin','recruiter') THEN
     RAISE EXCEPTION 'Active employer contact-management permission is required' USING ERRCODE = '42501';
   END IF;
+  -- Maintain the one-primary-contact invariant without a transient unique-index conflict.
+  IF coalesce(p_is_primary, false) THEN
+    UPDATE public.employer_contacts SET is_primary = false, updated_at = now()
+    WHERE employer_id = p_employer_id AND is_primary = true
+      AND (p_contact_id IS NULL OR id <> p_contact_id);
+  END IF;
   IF p_email IS NOT NULL AND length(btrim(p_email)) NOT BETWEEN 5 AND 254 THEN
     RAISE EXCEPTION 'Contact email is invalid' USING ERRCODE = '22023';
   END IF;
