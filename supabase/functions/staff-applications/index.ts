@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
+const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
 const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -34,12 +34,20 @@ Deno.serve(async (req) => {
   }
 
   if (req.method === "GET") {
-    const { data, error } = await admin.from("candidate_applications")
-      .select("id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at")
-      .order("submitted_at", { ascending: false }).limit(100);
+    const params = new URL(req.url).searchParams;
+    const rawLimit = Number(params.get("limit") ?? "50");
+    const rawOffset = Number(params.get("offset") ?? "0");
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+        !Number.isInteger(rawOffset) || rawOffset < 0 || rawOffset > 1000000) {
+      return json(422, { error: "Use a limit from 1 to 100 and a non-negative offset." });
+    }
+    const { data, error, count } = await admin.from("candidate_applications")
+      .select("id,job_id,full_name,email,phone,country_code,city,preferred_destinations,experience_summary,skills,cv_storage_path,status,submitted_at,updated_at", { count: "exact" })
+      .order("submitted_at", { ascending: false }).range(rawOffset, rawOffset + rawLimit - 1);
     if (error) return json(503, { error: "Could not load applications." });
     const applications = (data ?? []).map(({ cv_storage_path, ...application }) => ({ ...application, has_cv: Boolean(cv_storage_path) }));
-    return json(200, { applications, roles });
+    const total = count ?? rawOffset + applications.length;
+    return json(200, { applications, roles, pagination: { limit: rawLimit, offset: rawOffset, total, has_more: rawOffset + applications.length < total } });
   }
 
   if (!roles.some((role) => ["reviewer", "publisher", "system_admin"].includes(role))) {
