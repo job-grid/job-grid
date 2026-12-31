@@ -20,7 +20,6 @@ test("employer reads are restricted to active organisation memberships", () => {
 test("staff and employer permissions remain separate", () => {
   assert.match(source, /\["system_admin", "reviewer", "auditor"\]/);
   assert.match(source, /staffRoles\.includes\("system_admin"\)/);
-  assert.match(source, /member_role/ === undefined ? /never/ : /never/); // Membership is never promoted to staff.
   assert.doesNotMatch(source, /INSERT INTO public\.staff_roles|from\("staff_roles"\)\.insert/);
 });
 
