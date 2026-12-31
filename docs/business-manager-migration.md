@@ -43,6 +43,15 @@ A reviewed migration file now defines four private tables without applying them 
 
 All four tables enable RLS, revoke direct access from `anon` and `authenticated`, and grant table access only to `service_role`. Membership roles are separate from Job-Grid staff roles. A trusted read-only Edge Function now exists at `supabase/functions/business-manager/index.ts`. It validates the Supabase access token server-side, checks staff roles or active employer memberships, limits employer queries to the caller's own organisation IDs, bounds list pagination, returns no-store responses, and audits private contact reads without copying contact PII into audit details. It does not yet create or update organisations, contacts, memberships or job links. The function cannot operate until this migration is separately approved and applied. No existing jobs, applications or submissions are modified by this migration.
 
+## Atomic employer CRM mutations added to PR #107
+
+A second PR-only migration adds two service-role-only database RPCs:
+
+- `employer_register_organization`: validates company details, creates the organisation and its initial active owner membership, then writes an audit event in the same transaction.
+- `employer_contact_save`: requires an active owner/admin/recruiter membership in that exact organisation, creates or updates a contact, maintains the one-primary-contact rule and writes an audit event in the same transaction.
+
+The RPCs revoke execution from public, anon and authenticated roles. The trusted Edge Function must still authenticate the caller and pass the verified user ID; browser clients cannot invoke these RPCs directly. Team invitations, membership changes, organisation verification and job-link mutations are not yet implemented. Neither migration has been applied to production.
+
 ## Required migration safeguards
 
 1. Export using paginated source reads and paginated storage listings. Never rely on the first 100 records.
@@ -62,7 +71,7 @@ The `/business` route is a restricted entry point using the existing Supabase st
 
 ## Next implementation slices
 
-1. Extend the read-only server API with separately reviewed, audited write operations and invitation handling.
+1. Wire the atomic registration/contact RPCs into authenticated Edge Function actions and add end-to-end tenant-permission tests.
 2. Add private employer, campaign, payment-ledger and AI screening data models after schema and RLS review.
 3. Build the full dashboard, employer CRM, campaign, payment and team workflows.
 4. Build a paginated, resumable source export and secure import pipeline for records and CVs.
