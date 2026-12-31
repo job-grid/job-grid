@@ -11,6 +11,8 @@ test("staff application API validates bounded pagination and reports whether mor
   assert.match(applications, /\.range\(rawOffset, rawOffset \+ rawLimit - 1\)/);
   assert.match(applications, /has_more:/);
   assert.match(applications, /count: "exact"/);
+  assert.match(applications, /params.get\("verify"\) === "1"/);
+  assert.match(applications, /staff_verified: true/);
 });
 
 test("staff vacancy API validates bounded pagination and reports whether more records exist", () => {
