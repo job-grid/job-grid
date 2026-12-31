@@ -41,7 +41,7 @@ A reviewed migration file now defines four private tables without applying them 
 - `employer_contacts`: private contact names, email addresses and phone numbers.
 - `employer_job_links`: private association between an employer and a Job-Grid vacancy.
 
-All four tables enable RLS, revoke direct access from `anon` and `authenticated`, and grant table access only to `service_role`. Membership roles are separate from Job-Grid staff roles. A future trusted Edge Function must verify the user's active membership and organisation scope before any CRM read or write. No existing jobs, applications or submissions are modified by this migration.
+All four tables enable RLS, revoke direct access from `anon` and `authenticated`, and grant table access only to `service_role`. Membership roles are separate from Job-Grid staff roles. A trusted read-only Edge Function now exists at `supabase/functions/business-manager/index.ts`. It validates the Supabase access token server-side, checks staff roles or active employer memberships, limits employer queries to the caller's own organisation IDs, bounds list pagination, returns no-store responses, and audits private contact reads without copying contact PII into audit details. It does not yet create or update organisations, contacts, memberships or job links. The function cannot operate until this migration is separately approved and applied. No existing jobs, applications or submissions are modified by this migration.
 
 ## Required migration safeguards
 
@@ -62,7 +62,7 @@ The `/business` route is a restricted entry point using the existing Supabase st
 
 ## Next implementation slices
 
-1. Add a server-side business API with explicit permission matrix and pagination.
+1. Extend the read-only server API with separately reviewed, audited write operations and invitation handling.
 2. Add private employer, campaign, payment-ledger and AI screening data models after schema and RLS review.
 3. Build the full dashboard, employer CRM, campaign, payment and team workflows.
 4. Build a paginated, resumable source export and secure import pipeline for records and CVs.
