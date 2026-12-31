@@ -118,6 +118,30 @@ Deno.serve(async (req) => {
       if (error) return json(error.code === "P0002" ? 404 : 422, { error: "Contact could not be saved. Check the details and try again." });
       return json(200, { contact: data });
     }
+    if (action === "manage_membership") {
+      const employerId = body.employer_id;
+      const membershipId = body.membership_id;
+      const operation = body.operation;
+      const memberRole = body.member_role ?? null;
+      const membershipStatus = body.membership_status ?? null;
+      if (!uuid(employerId) || !uuid(membershipId) ||
+          !["set_role", "set_status"].includes(String(operation)) ||
+          (operation === "set_role" && !["owner", "admin", "recruiter", "viewer"].includes(String(memberRole))) ||
+          (operation === "set_status" && !["active", "suspended", "revoked"].includes(String(membershipStatus)))) {
+        return json(422, { error: "Check the organisation, membership and requested change." });
+      }
+      // The database RPC rechecks actor and target roles under row locks and audits atomically.
+      const { data, error } = await db.rpc("employer_membership_manage", {
+        p_actor_id: userId, p_employer_id: employerId, p_membership_id: membershipId,
+        p_operation: operation, p_member_role: memberRole, p_membership_status: membershipStatus,
+      });
+      if (error) {
+        const status = error.code === "P0002" ? 404 : error.code === "42501" ? 403 :
+          error.code === "23514" ? 409 : 422;
+        return json(status, { error: "Membership could not be changed. Check your organisation permissions and try again." });
+      }
+      return json(200, { membership: data });
+    }
     return json(400, { error: "Choose a supported Business Manager action." });
   }
 
