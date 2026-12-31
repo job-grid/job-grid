@@ -21,7 +21,7 @@ function showSignedOut(message = "") {
 }
 async function verifyStaff(session) {
   if (!session?.access_token) throw new Error("Sign in with an authorized Job-Grid staff account.");
-  const response = await fetch(SUPABASE_URL + "/functions/v1/staff-applications", {
+  const response = await fetch(SUPABASE_URL + "/functions/v1/staff-applications?verify=1", {
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + session.access_token },
     cache: "no-store",
   });
