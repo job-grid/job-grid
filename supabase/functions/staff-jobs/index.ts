@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
+const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
 const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -35,8 +35,15 @@ Deno.serve(async (req) => {
   if (!roles.some((role) => allowedRoles.includes(role))) return json(403, { error: "This account does not have vacancy-review permission." });
 
   if (req.method === "GET") {
-    const [{ data: jobs, error: jobsError }, { data: categories, error: categoriesError }, { data: countries, error: countriesError }, { data: verifications, error: verificationError }] = await Promise.all([
-      admin.from("jobs").select(jobFields).order("created_at", { ascending: false }).limit(100),
+    const params = new URL(req.url).searchParams;
+    const rawLimit = Number(params.get("limit") ?? "50");
+    const rawOffset = Number(params.get("offset") ?? "0");
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+        !Number.isInteger(rawOffset) || rawOffset < 0 || rawOffset > 1000000) {
+      return json(422, { error: "Use a limit from 1 to 100 and a non-negative offset." });
+    }
+    const [{ data: jobs, error: jobsError, count: jobCount }, { data: categories, error: categoriesError }, { data: countries, error: countriesError }, { data: verifications, error: verificationError }] = await Promise.all([
+      admin.from("jobs").select(jobFields, { count: "exact" }).order("created_at", { ascending: false }).range(rawOffset, rawOffset + rawLimit - 1),
       admin.from("job_categories").select("slug,name").eq("is_active", true).order("sort_order", { ascending: true }),
       admin.from("country_options").select("code,name").order("name", { ascending: true }),
       admin.from("staff_job_source_verifications").select("job_id,source_reference,verification_status"),
@@ -51,7 +58,9 @@ Deno.serve(async (req) => {
         source_verification_status: evidence?.verification_status ?? "unverified",
       };
     });
-    return json(200, { jobs: workspaceJobs, categories: categories ?? [], countries: countries ?? [], roles });
+    const total = jobCount ?? rawOffset + workspaceJobs.length;
+    return json(200, { jobs: workspaceJobs, categories: categories ?? [], countries: countries ?? [], roles,
+      pagination: { limit: rawLimit, offset: rawOffset, total, has_more: rawOffset + workspaceJobs.length < total } });
   }
 
   let body: Record<string, unknown>;
