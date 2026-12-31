@@ -38,3 +38,38 @@ test("contact PII is audited before it is returned and excluded from audit detai
   assert.match(auditBlock, /contact_count: contactsResult\.data\.length/);
   assert.doesNotMatch(auditBlock, /email:|phone:|contact_name:/);
 });
+
+
+test("POST mutations are authenticated and use a narrow action allowlist", () => {
+  assert.match(source, /Access-Control-Allow-Methods": "GET, POST, OPTIONS"/);
+  assert.match(source, /if \(req\.method !== "GET" && req\.method !== "POST"\)/);
+  assert.match(source, /action === "register_organisation"/);
+  assert.match(source, /action === "save_contact"/);
+  assert.match(source, /Choose a supported Business Manager action/);
+  assert.match(source, /new TextEncoder\(\)\.encode\(raw\)\.length > 16384/);
+});
+
+test("organisation registration derives actor identity from verified Supabase session", () => {
+  const auth = source.indexOf("auth.getUser(token)");
+  const registration = source.indexOf('rpc("employer_register_organization"');
+  assert.ok(auth >= 0 && registration > auth);
+  assert.match(source, /p_actor_id: userId/);
+  assert.doesNotMatch(source, /p_actor_id:\s*body\./);
+});
+
+test("contact writes require active tenant membership and an employer write role", () => {
+  const membership = source.indexOf('from("employer_memberships")');
+  const rpc = source.indexOf('rpc("employer_contact_save"');
+  assert.ok(membership >= 0 && rpc > membership);
+  assert.match(source, /eq\("membership_status", "active"\)/);
+  assert.match(source, /\["owner", "admin", "recruiter"\]/);
+  assert.match(source, /p_employer_id: employerId/);
+  assert.match(source, /p_actor_id: userId/);
+});
+
+test("CRM mutations never expose service credentials or arbitrary table writes", () => {
+  assert.match(source, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(source, /auth: \{ persistSession: false, autoRefreshToken: false \}/);
+  assert.doesNotMatch(source, /from\(body\.(table|resource)/);
+  assert.doesNotMatch(source, /rpc\(body\./);
+});
