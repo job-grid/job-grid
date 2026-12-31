@@ -62,6 +62,15 @@ BEGIN
        (v_old_role IN ('owner', 'admin') OR p_member_role IN ('owner', 'admin')) THEN
       RAISE EXCEPTION 'Only an owner can change owner or admin roles' USING ERRCODE = '42501';
     END IF;
+    IF v_old_role = 'owner' AND v_target.membership_status = 'active' AND p_member_role <> 'owner' THEN
+      SELECT count(*) INTO v_owner_count
+      FROM public.employer_memberships
+      WHERE employer_id = p_employer_id AND member_role = 'owner'
+        AND membership_status = 'active' AND id <> p_membership_id;
+      IF v_owner_count < 1 THEN
+        RAISE EXCEPTION 'An organisation must retain at least one active owner' USING ERRCODE = '23514';
+      END IF;
+    END IF;
     UPDATE public.employer_memberships
     SET member_role = p_member_role, updated_at = now()
     WHERE id = p_membership_id;
