@@ -27,12 +27,41 @@
       </form>
       <p id="employer-status" class="business-status" role="status" aria-live="polite"></p>
     </section>
+    <section id="employer-register" class="business-card" hidden>
+      <p class="business-eyebrow">EMPLOYER REGISTRATION</p><h1>Register your organisation</h1>
+      <p>Create your organisation profile. You will become its first owner.</p>
+      <form id="employer-register-form">
+        <label for="org-legal-name">Legal organisation name</label><input id="org-legal-name" required minlength="2" maxlength="200" />
+        <label for="org-display-name">Display name</label><input id="org-display-name" required minlength="2" maxlength="160" />
+        <label for="org-country">Country code (for example KE)</label><input id="org-country" value="KE" required pattern="[A-Za-z]{2}" maxlength="2" />
+        <label for="org-website">Website (optional)</label><input id="org-website" type="url" placeholder="https://" />
+        <label for="org-region">County / region</label><input id="org-region" maxlength="120" />
+        <label for="org-city">Town / city</label><input id="org-city" maxlength="120" />
+        <label for="org-industry">Industry</label><input id="org-industry" maxlength="120" />
+        <label for="org-size">Company size</label><select id="org-size"><option value="">Not specified</option><option value="1_10">1–10</option><option value="11_50">11–50</option><option value="51_200">51–200</option><option value="201_500">201–500</option><option value="501_1000">501–1,000</option><option value="1000_plus">1,000+</option></select>
+        <button class="button button-primary" type="submit">Register organisation</button>
+      </form>
+      <p id="employer-register-status" class="business-status" role="status" aria-live="polite"></p>
+    </section>
     <section id="employer-workspace" hidden>
       <div class="business-welcome"><div><p class="business-eyebrow">ORGANISATION ACCESS</p><h1>Team management</h1><p>Invite colleagues and manage their organisation roles.</p></div><span class="business-secure">Private workspace</span></div>
       <section class="business-card employer-panel">
         <label for="employer-organisation">Your organisation</label>
         <select id="employer-organisation" required><option value="">Loading organisations…</option></select>
         <p id="employer-team-status" class="business-status" role="status" aria-live="polite"></p>
+        <h2>Organisation profile</h2>
+        <div id="employer-organisation-details" class="employer-details"></div>
+        <h2>Primary contacts</h2>
+        <div id="employer-contacts" class="employer-table-wrap"></div>
+        <form id="employer-contact-form">
+          <input id="employer-contact-id" type="hidden" />
+          <label for="employer-contact-name">Contact name</label><input id="employer-contact-name" required minlength="2" maxlength="160" />
+          <label for="employer-contact-email">Contact email</label><input id="employer-contact-email" type="email" maxlength="254" />
+          <label for="employer-contact-phone">Phone</label><input id="employer-contact-phone" type="tel" maxlength="40" />
+          <label for="employer-contact-title">Job title</label><input id="employer-contact-title" maxlength="120" />
+          <label class="employer-check"><input id="employer-contact-primary" type="checkbox" /> Set as primary contact</label>
+          <div class="employer-actions"><button class="button button-primary" type="submit">Save contact</button><button id="employer-contact-cancel" class="button button-secondary" type="button">Clear</button></div>
+        </form>
         <h2>Invite a team member</h2>
         <form id="employer-invite-form">
           <label for="employer-invite-email">Email address</label><input id="employer-invite-email" type="email" required maxlength="254" />
