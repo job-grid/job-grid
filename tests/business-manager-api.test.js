@@ -142,7 +142,7 @@ test("linked jobs are scoped to the selected employer and expose no applicant da
   assert.match(linkQuery, /range\(rawOffset, rawOffset \+ rawLimit - 1\)/);
   assert.match(source, /job_links_pagination:/);
   assert.doesNotMatch(linkQuery, /candidate_applications|applicant_email|cv_path|phone/);
-  assert.match(source, /job_links: linksResult\.data \?\? \[\]/);
+  assert.match(source, /job_links: jobLinks/);
 });
 
 test("employer linked jobs pagination is bounded and navigable", async () => {
