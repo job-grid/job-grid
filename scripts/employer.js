@@ -15,6 +15,9 @@ const organisationSelect = document.querySelector("#employer-organisation");
 const organisationDetails = document.querySelector("#employer-organisation-details");
 const contactsNode = document.querySelector("#employer-contacts");
 const jobLinksNode = document.querySelector("#employer-job-links");
+const jobLinksPagination = document.querySelector("#employer-job-links-pagination");
+let jobLinksOffset = 0;
+const jobLinksPageSize = 25;
 const membersNode = document.querySelector("#employer-members");
 const invitationsNode = document.querySelector("#employer-invitations");
 const inviteForm = document.querySelector("#employer-invite-form");
@@ -56,10 +59,10 @@ function renderTable(target, rows, columns, empty) {
   table.append(body); target.replaceChildren(table);
 }
 function resetContactForm() { contactForm.reset(); document.querySelector("#employer-contact-id").value = ""; }
-async function loadOrganisation() {
+async function loadOrganisation(offset = 0) {
   const employerId = organisationSelect.value;
   if (!employerId) return;
-  const data = await api("?employer_id=" + encodeURIComponent(employerId));
+  const data = await api("?employer_id=" + encodeURIComponent(employerId) + "&limit=" + jobLinksPageSize + "&offset=" + offset);
   const org = data.organisation;
   canEditContacts = ["owner", "admin", "recruiter"].includes(permissions.actor_role);
   organisationDetails.replaceChildren();
@@ -93,11 +96,31 @@ async function loadOrganisation() {
       return button;
     }},
   ], "No contacts have been added.");
-  renderTable(jobLinksNode, data.job_links || [], [
+  const jobLinks = data.job_links || [];
+  const page = data.job_links_pagination || { limit: jobLinksPageSize, offset, total: jobLinks.length, has_more: false };
+  jobLinksOffset = page.offset;
+  renderTable(jobLinksNode, jobLinks, [
     { label: "Job ID", key: "job_id" },
     { label: "Relationship", key: "relationship_status" },
     { label: "Linked", render: row => document.createTextNode(row.created_at ? new Date(row.created_at).toLocaleDateString() : "—") },
   ], "No jobs are linked to this organisation yet.");
+  jobLinksPagination.replaceChildren();
+  if (page.total > page.limit) {
+    const previous = document.createElement("button");
+    previous.type = "button"; previous.className = "button button-secondary";
+    previous.textContent = "Previous"; previous.disabled = page.offset <= 0;
+    previous.addEventListener("click", () => loadOrganisation(Math.max(0, page.offset - page.limit)).catch(error => message(teamStatus, error.message)));
+    const next = document.createElement("button");
+    next.type = "button"; next.className = "button button-secondary";
+    next.textContent = "Next"; next.disabled = !page.has_more;
+    next.addEventListener("click", () => loadOrganisation(page.offset + page.limit).catch(error => message(teamStatus, error.message)));
+    const summary = document.createElement("span");
+    const first = page.total ? page.offset + 1 : 0;
+    summary.textContent = first + "–" + (page.offset + jobLinks.length) + " of " + page.total + " linked jobs";
+    jobLinksPagination.append(previous, summary, next);
+  } else {
+    jobLinksPagination.textContent = page.total ? page.total + " linked job(s)" : "";
+  }
 }
 async function loadTeam() {
   const employerId = organisationSelect.value;
