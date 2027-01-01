@@ -133,3 +133,12 @@ test("employer workspace displays linked jobs as read-only relationships", async
   assert.match(markup, /id="employer-job-links"/);
   assert.doesNotMatch(page, /action: "publish_job"|action: "update_job"/);
 });
+
+test("linked jobs are scoped to the selected employer and expose no applicant data", () => {
+  const linkQuery = source.slice(source.indexOf('from("employer_job_links")'), source.indexOf('if (contactsResult.error'));
+  assert.match(linkQuery, /select\("id,job_id,relationship_status,created_at"\)/);
+  assert.match(linkQuery, /eq\("employer_id", employerId\)/);
+  assert.match(linkQuery, /limit\(100\)/);
+  assert.doesNotMatch(linkQuery, /candidate_applications|applicant_email|cv_path|phone/);
+  assert.match(source, /job_links: linksResult\.data \?\? \[\]/);
+});
