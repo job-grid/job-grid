@@ -266,10 +266,13 @@ Deno.serve(async (req) => {
     const [contactsResult, linksResult] = await Promise.all([
       db.from("employer_contacts").select("id,contact_name,email,phone,job_title,is_primary,created_at")
         .eq("employer_id", employerId).order("is_primary", { ascending: false }).order("created_at", { ascending: false }),
-      db.from("employer_job_links").select("id,job_id,relationship_status,created_at")
-        .eq("employer_id", employerId).order("created_at", { ascending: false }).limit(100),
+      db.from("employer_job_links").select("id,job_id,relationship_status,created_at", { count: "exact" })
+        .eq("employer_id", employerId).order("created_at", { ascending: false })
+        .range(rawOffset, rawOffset + rawLimit - 1),
     ]);
     if (contactsResult.error || linksResult.error) return json(503, { error: "Could not load private employer details." });
+    const jobLinks = linksResult.data ?? [];
+    const jobLinksTotal = linksResult.count ?? rawOffset + jobLinks.length;
     if ((contactsResult.data ?? []).length) {
       const { error: auditError } = await db.from("audit_logs").insert({
         actor_id: userId, action: "employer_crm_contacts_viewed",
@@ -279,7 +282,8 @@ Deno.serve(async (req) => {
       if (auditError) return json(503, { error: "Private contact access could not be audited. Try again." });
     }
     return json(200, {
-      organisation, contacts: contactsResult.data ?? [], job_links: linksResult.data ?? [],
+      organisation, contacts: contactsResult.data ?? [], job_links: jobLinks,
+      job_links_pagination: { limit: rawLimit, offset: rawOffset, total: jobLinksTotal, has_more: rawOffset + jobLinks.length < jobLinksTotal },
       permissions: { staff: isStaffReader, can_manage: isSystemAdmin },
     });
   }
