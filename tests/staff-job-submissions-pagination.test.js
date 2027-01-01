@@ -14,6 +14,7 @@ test("all staff and employer Edge Functions use the canonical Job-Grid productio
   for (const source of [businessManager, staffApplications, staffJobs, staffJobSubmissions]) {
     assert.ok(source.includes('"https://jobs-grid.co.ke"'));
     assert.ok(!source.includes('"https://job-grid.co.ke"'));
+    assert.match(source, /configuredOrigin && configuredOrigin !== canonicalOrigin/);
   }
 });
 
