@@ -91,3 +91,10 @@ test("invitation acceptance page never activates membership without the server a
   assert.match(page, /action: "accept_invitation"/);
   assert.doesNotMatch(page, /from\("employer_memberships"\)\.update/);
 });
+
+test("employer team listing is restricted to active owner and admin members", () => {
+  assert.match(source, /params\.get\("view"\) === "team"/);
+  assert.match(source, /\["owner", "admin"\]\.includes\(actorMembership\.member_role\)/);
+  assert.match(source, /getUserById\(member\.user_id\)/);
+  assert.match(source, /from\("employer_invitations"\)/);
+});
