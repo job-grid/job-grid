@@ -14,6 +14,7 @@ const teamStatus = document.querySelector("#employer-team-status");
 const organisationSelect = document.querySelector("#employer-organisation");
 const organisationDetails = document.querySelector("#employer-organisation-details");
 const contactsNode = document.querySelector("#employer-contacts");
+const jobLinksNode = document.querySelector("#employer-job-links");
 const membersNode = document.querySelector("#employer-members");
 const invitationsNode = document.querySelector("#employer-invitations");
 const inviteForm = document.querySelector("#employer-invite-form");
@@ -92,6 +93,11 @@ async function loadOrganisation() {
       return button;
     }},
   ], "No contacts have been added.");
+  renderTable(jobLinksNode, data.job_links || [], [
+    { label: "Job ID", key: "job_id" },
+    { label: "Relationship", key: "relationship_status" },
+    { label: "Linked", render: row => document.createTextNode(row.created_at ? new Date(row.created_at).toLocaleDateString() : "—") },
+  ], "No jobs are linked to this organisation yet.");
 }
 async function loadTeam() {
   const employerId = organisationSelect.value;
