@@ -69,6 +69,10 @@ The RPCs revoke execution from public, anon and authenticated roles. The trusted
 
 The `/business` route is a restricted entry point using the existing Supabase staff session and server-verified staff roles. It links to current first-party Job-Grid job, employer-submission and application review workflows. The remaining AppDeploy-only features are clearly marked as not yet migrated; no fake or incomplete controls are presented as operational.
 
+## Employer team workspace added to PR #107
+
+A separate `/employer` route now provides an employer-facing team workspace. It authenticates with the existing Supabase session, lists only organisations where the user has an active membership, and restricts team administration to active owners and admins. It displays member email, role and status, supports role and access changes through the existing server-side membership RPC, and sends invitations through the server-side invitation action. Invitation status and expiry are shown separately. The browser never writes membership or invitation tables directly. The staff-only `/business` route remains separate. The team-list API retrieves account emails through the server-side Supabase Auth admin API and returns no-store responses. The UI is source-level tested; runtime verification against a disposable Supabase project remains required.
+
 ## Next implementation slices
 
 1. Add runtime integration tests against a disposable Supabase project for registration, contact writes, tenant isolation and audit rollback.
