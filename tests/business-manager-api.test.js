@@ -123,3 +123,13 @@ test("organisation registration and contact saves remain server-authorized", () 
   assert.match(source, /rpc\("employer_contact_save"/);
   assert.match(source, /You do not have permission to manage contacts/);
 });
+
+test("employer workspace displays linked jobs as read-only relationships", async () => {
+  const page = await readFile(new URL("../scripts/employer.js", import.meta.url), "utf8");
+  const markup = await readFile(new URL("../employer/index.html", import.meta.url), "utf8");
+  assert.match(page, /data\.job_links \|\| \[\]/);
+  assert.match(page, /relationship_status/);
+  assert.match(page, /No jobs are linked to this organisation yet/);
+  assert.match(markup, /id="employer-job-links"/);
+  assert.doesNotMatch(page, /action: "publish_job"|action: "update_job"/);
+});
