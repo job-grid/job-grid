@@ -12,7 +12,7 @@ await cp(new URL("../styles", import.meta.url), new URL("styles/", output), { re
 
 // Only browser-facing modules belong in the public static output.
 await mkdir(new URL("scripts/", import.meta.url), { recursive: true });
-for (const name of ["components.js", "main.js", "location-picker.js", "job-types.js", "vacancies.js", "countries.js", "country.js", "apply.js", "staff.js", "staff-jobs.js", "submit-job.js", "staff-job-submissions.js", "staff-documents.js", "business.js", "supabase-config.js"]) {
+for (const name of ["components.js", "main.js", "location-picker.js", "job-types.js", "vacancies.js", "countries.js", "country.js", "apply.js", "staff.js", "staff-jobs.js", "submit-job.js", "staff-job-submissions.js", "staff-documents.js", "business.js", "business-invite.js", "supabase-config.js"]) {
   await cp(new URL(`../scripts/${name}`, import.meta.url), new URL(`scripts/${name}`, output));
 }
 
