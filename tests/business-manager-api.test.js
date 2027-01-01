@@ -81,7 +81,7 @@ test("employer invitations require server-side role checks and verified-email ac
   assert.match(source, /rpc\("employer_invitation_finalize"/);
   assert.match(source, /action === "accept_invitation"/);
   assert.match(source, /rpc\("employer_invitation_accept"/);
-  assert.match(source, /A verified email session is required/);
+  assert.match(source, /This invitation is invalid, expired, or does not match your verified email/);
 });
 
 test("invitation acceptance page never activates membership without the server action", async () => {
