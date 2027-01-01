@@ -99,3 +99,17 @@ A read-only GitHub history investigation was performed for the missing productio
 **Next safe recovery sources:** check historical developer workspaces/backups, archived repository bundles, CI artifacts, and any saved Supabase CLI migration directories from the period. Compare any recovered SQL against the live definitions of `audit_logs`, relevant indexes, policies, grants, triggers, and functions. Do not reconstruct or apply a replacement merely from the migration name or current object presence.
 
 No production changes were made during this investigation.
+
+
+## Follow-up recovery check — GitHub Actions artifacts and historical refs
+
+The repository's GitHub Actions artifacts and historical workflow runs were inspected for 16–17 October 2026, around the production ledger entry and candidate-application work.
+
+- The candidate-application PR #58 workflow runs from 16 October have retained artifacts named `gitleaks-results.sarif` only. No SQL dump, migration bundle, database schema export, or application build artifact containing migration source was listed for those runs.
+- The wider 16–17 October artifact inventory likewise exposed security-scan SARIF artifacts for the relevant commits, not migration backups or SQL source bundles.
+- The repository branch inventory includes the original `feat/job-grid-internal-applications` branch at PR #58's head commit, and that branch's PR file list still contains only `20261016150000_add_private_candidate_applications.sql` as the candidate-application migration. It does not contain the missing `20261016151919_add_candidate_staff_access_audit.sql`.
+- No GitHub Releases were found that could provide an archived source bundle for this period.
+
+**Finding:** the connected GitHub repository does not currently expose an Actions artifact, release bundle, or branch copy that recovers the missing SQL. The available historical CI artifacts are security-scan outputs and are not a database backup or source of migration DDL.
+
+**Next recovery source:** the missing file must be sought outside the currently accessible GitHub repository artifacts, such as a developer workspace/repository clone, an archived ZIP/tarball, a CI system outside GitHub Actions, or a saved Supabase CLI migrations directory. If none exists, the safe fallback is to document that the original source is unrecoverable and prepare a separately reviewed, evidence-based replacement only after capturing the exact live `audit_logs` schema, constraints, indexes, triggers, policies, grants, and relevant function definitions. This fallback must not rewrite the existing production ledger or be applied to production without explicit authorization.
