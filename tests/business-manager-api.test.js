@@ -98,3 +98,14 @@ test("employer team listing is restricted to active owner and admin members", ()
   assert.match(source, /getUserById\(member\.user_id\)/);
   assert.match(source, /from\("employer_invitations"\)/);
 });
+
+test("employer team page uses authenticated API actions and never writes membership tables", async () => {
+  const page = await readFile(new URL("../scripts/employer.js", import.meta.url), "utf8");
+  assert.match(page, /Authorization: "Bearer " \+ session\.access_token/);
+  assert.match(page, /action: "invite_member"/);
+  assert.match(page, /action: "manage_membership"/);
+  assert.doesNotMatch(page, /from\("employer_memberships"\)\.(insert|update|upsert)/);
+});
+test("invitation email validation rejects whitespace", () => {
+  assert.match(source, /!\/\^\[\^\\s@\]\+@\[\^\\s@\]\+\\\.\[\^\\s@\]\+\$\//);
+});
