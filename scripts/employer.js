@@ -98,12 +98,12 @@ async function loadTeam() {
   if (!employerId) return;
   message(teamStatus, "Loading organisation…");
   permissions = { actor_role: "viewer", can_invite_admin: false };
-  await loadOrganisation();
   try {
     const data = await api("?view=team&employer_id=" + encodeURIComponent(employerId));
     permissions = data.permissions;
     canEditContacts = ["owner", "admin", "recruiter"].includes(permissions.actor_role);
     contactForm.hidden = !canEditContacts;
+    await loadOrganisation();
     const role = document.querySelector("#employer-invite-role");
     for (const option of role.options) option.disabled = ["owner", "admin"].includes(option.value) && !permissions.can_invite_admin;
     renderTable(membersNode, data.members, [
@@ -141,6 +141,10 @@ async function loadTeam() {
   } catch (error) {
     membersNode.textContent = "Team management is available to organisation owners and admins.";
     invitationsNode.textContent = "";
+    permissions = { actor_role: "viewer", can_invite_admin: false };
+    canEditContacts = false;
+    contactForm.hidden = true;
+    await loadOrganisation();
   }
   message(teamStatus, "");
 }
