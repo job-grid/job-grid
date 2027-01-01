@@ -1,6 +1,12 @@
 const DEFAULT_GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 const OBJECT_PATH_PATTERN = /^(\d{4}-\d{2}-\d{2})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(pdf|doc|docx)$/i;
 
+function isPlainRecord(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 function isValidDateOnly(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + "T00:00:00.000Z");
@@ -19,7 +25,7 @@ export function evaluateCvOrphans({
   gracePeriodMs = DEFAULT_GRACE_PERIOD_MS,
 }) {
   if (!Array.isArray(objects) || typeof scanComplete !== "boolean" ||
-      !referenceStatusByPath || typeof referenceStatusByPath !== "object" ||
+      !isPlainRecord(referenceStatusByPath) ||
       !Number.isFinite(now) || !Number.isFinite(gracePeriodMs) || gracePeriodMs < 0) {
     throw new TypeError("invalid_reconciliation_input");
   }
@@ -74,7 +80,9 @@ export function evaluateCvOrphans({
       continue;
     }
 
-    const referenceStatus = referenceStatusByPath[object.path];
+    const referenceStatus = Object.hasOwn(referenceStatusByPath, object.path)
+      ? referenceStatusByPath[object.path]
+      : "unknown";
     if (referenceStatus === "referenced") {
       summary.referencedCount += 1;
     } else if (referenceStatus === "unreferenced") {
