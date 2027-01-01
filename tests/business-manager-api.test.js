@@ -73,3 +73,21 @@ test("CRM mutations never expose service credentials or arbitrary table writes",
   assert.doesNotMatch(source, /from\(body\.(table|resource)/);
   assert.doesNotMatch(source, /rpc\(body\./);
 });
+
+test("employer invitations require server-side role checks and verified-email acceptance", () => {
+  assert.match(source, /action === "invite_member"/);
+  assert.match(source, /auth\.admin\.inviteUserByEmail/);
+  assert.match(source, /rpc\("employer_invitation_start"/);
+  assert.match(source, /rpc\("employer_invitation_finalize"/);
+  assert.match(source, /action === "accept_invitation"/);
+  assert.match(source, /rpc\("employer_invitation_accept"/);
+  assert.match(source, /A verified email session is required/);
+});
+
+test("invitation acceptance page never activates membership without the server action", async () => {
+  const page = await readFile(new URL("../scripts/business-invite.js", import.meta.url), "utf8");
+  assert.match(page, /detectSessionInUrl: true/);
+  assert.match(page, /Authorization: "Bearer " \+ session\.access_token/);
+  assert.match(page, /action: "accept_invitation"/);
+  assert.doesNotMatch(page, /from\("employer_memberships"\)\.update/);
+});
