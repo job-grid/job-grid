@@ -73,6 +73,10 @@ The `/business` route is a restricted entry point using the existing Supabase st
 
 A separate `/employer` route now provides an employer-facing team workspace. It authenticates with the existing Supabase session, lists only organisations where the user has an active membership, and restricts team administration to active owners and admins. It displays member email, role and status, supports role and access changes through the existing server-side membership RPC, and sends invitations through the server-side invitation action. Invitation status and expiry are shown separately. The browser never writes membership or invitation tables directly. The staff-only `/business` route remains separate. The team-list API retrieves account emails through the server-side Supabase Auth admin API and returns no-store responses. The UI is source-level tested; runtime verification against a disposable Supabase project remains required.
 
+## Employer organisation and contact workspace added to PR #107
+
+The employer workspace now supports first-time organisation registration through the server-side `register_organisation` action, which creates the organisation and initial owner membership atomically. Existing members can view their organisation profile and private contacts. Active owners, admins and recruiters can create or update contacts through the server-side `save_contact` action; viewers remain read-only. Contact reads continue to be audited before private details are returned. The browser never writes employer tables directly. Organisation and contact UI is covered by source-level tests; disposable Supabase runtime tests remain outstanding.
+
 ## Next implementation slices
 
 1. Add runtime integration tests against a disposable Supabase project for registration, contact writes, tenant isolation and audit rollback.
