@@ -136,7 +136,7 @@ test("employer workspace displays linked jobs as read-only relationships", async
 
 test("linked jobs are scoped to the selected employer and expose no applicant data", () => {
   const linkQuery = source.slice(source.indexOf('from("employer_job_links")'), source.indexOf('if (contactsResult.error'));
-  assert.match(linkQuery, /select\("id,job_id,relationship_status,created_at"\)/);
+  assert.match(linkQuery, /select\("id,job_id,relationship_status,created_at",\s*\{\s*count:\s*"exact"\s*\}\)/);
   assert.match(linkQuery, /eq\("employer_id", employerId\)/);
   assert.match(linkQuery, /count: "exact"/);
   assert.match(linkQuery, /range\(rawOffset, rawOffset \+ rawLimit - 1\)/);
