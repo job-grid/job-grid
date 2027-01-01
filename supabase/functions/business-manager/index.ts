@@ -207,7 +207,7 @@ Deno.serve(async (req) => {
   if (employerId && !uuid(employerId)) return json(422, { error: "Choose a valid employer organisation." });
 
   let allowedIds: string[] | null = null;
-  if (!isStaffReader) {
+  if (!isStaffReader || params.get("view") === "employer" || params.get("view") === "team") {
     const { data: memberships, error: membershipError } = await db.from("employer_memberships")
       .select("employer_id").eq("user_id", userId).eq("membership_status", "active");
     if (membershipError) return json(503, { error: "Could not verify employer membership." });
