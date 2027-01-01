@@ -215,6 +215,46 @@ Deno.serve(async (req) => {
     if (!allowedIds.length) return json(403, { error: "No active employer organisation access was found." });
   }
 
+  const teamView = params.get("view") === "team";
+  if (teamView) {
+    if (!employerId || !allowedIds || !allowedIds.includes(employerId)) {
+      return json(404, { error: "Employer organisation not found." });
+    }
+    const { data: actorMembership, error: actorMembershipError } = await db.from("employer_memberships")
+      .select("member_role").eq("employer_id", employerId).eq("user_id", userId)
+      .eq("membership_status", "active").maybeSingle();
+    if (actorMembershipError) return json(503, { error: "Could not verify team permissions." });
+    if (!actorMembership || !["owner", "admin"].includes(actorMembership.member_role)) {
+      return json(403, { error: "Only an active organisation owner or admin can view team administration." });
+    }
+    const [membersResult, invitationsResult] = await Promise.all([
+      db.from("employer_memberships")
+        .select("id,user_id,member_role,membership_status,invited_by,created_at,updated_at")
+        .eq("employer_id", employerId).order("created_at", { ascending: true }).range(rawOffset, rawOffset + rawLimit - 1),
+      db.from("employer_invitations")
+        .select("id,email,invited_role,invitation_status,expires_at,created_at")
+        .eq("employer_id", employerId).in("invitation_status", ["pending", "sent", "failed"])
+        .order("created_at", { ascending: false }).limit(100),
+    ]);
+    if (membersResult.error || invitationsResult.error) {
+      return json(503, { error: "Could not load the organisation team." });
+    }
+    const members = await Promise.all((membersResult.data ?? []).map(async (member) => {
+      const { data: account } = await db.auth.admin.getUserById(member.user_id);
+      return {
+        id: member.id, user_id: member.user_id, email: account.user?.email ?? null,
+        member_role: member.member_role, membership_status: member.membership_status,
+        created_at: member.created_at, updated_at: member.updated_at,
+      };
+    }));
+    return json(200, {
+      members,
+      invitations: invitationsResult.data ?? [],
+      permissions: { actor_role: actorMembership.member_role, can_invite_admin: actorMembership.member_role === "owner" },
+      pagination: { limit: rawLimit, offset: rawOffset, has_more: (membersResult.data ?? []).length === rawLimit },
+    });
+  }
+
   if (employerId) {
     if (allowedIds && !allowedIds.includes(employerId)) return json(404, { error: "Employer organisation not found." });
     const { data: organisation, error } = await db.from("employer_organizations")
