@@ -109,3 +109,17 @@ test("employer team page uses authenticated API actions and never writes members
 test("invitation email validation rejects whitespace", () => {
   assert.match(source, /!\/\^\[\^\\s@\]\+@\[\^\\s@\]\+\\\.\[\^\\s@\]\+\$\//);
 });
+
+test("employer workspace supports organisation registration and scoped contact management", async () => {
+  const page = await readFile(new URL("../scripts/employer.js", import.meta.url), "utf8");
+  assert.match(page, /action: "register_organisation"/);
+  assert.match(page, /action: "save_contact"/);
+  assert.match(page, /contact_id:/);
+  assert.match(page, /\?employer_id=/);
+  assert.doesNotMatch(page, /from\("employer_contacts"\)\.(insert|update|upsert)/);
+});
+test("organisation registration and contact saves remain server-authorized", () => {
+  assert.match(source, /rpc\("employer_register_organization"/);
+  assert.match(source, /rpc\("employer_contact_save"/);
+  assert.match(source, /You do not have permission to manage contacts/);
+});
