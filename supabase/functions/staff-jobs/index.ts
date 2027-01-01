@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
+const canonicalOrigin = "https://jobs-grid.co.ke";
+const configuredOrigin = Deno.env.get("SITE_ORIGIN");
+const allowedOrigin = canonicalOrigin;
 const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -15,6 +17,7 @@ const publishRoles = ["publisher", "system_admin"];
 const jobFields = "id,title,slug,employer_name,description,requirements,category_slug,skill_level,employment_type,workplace_type,country_code,region,city,salary_min,salary_max,salary_currency,salary_period,sponsorship_status,application_url,application_instructions,is_featured,status,published_at,expires_at,created_at";
 
 Deno.serve(async (req) => {
+  if (configuredOrigin && configuredOrigin !== canonicalOrigin) return json(503, { error: "SITE_ORIGIN must be https://jobs-grid.co.ke." });
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (!["GET", "POST"].includes(req.method)) return json(405, { error: "Method not allowed." });
   const origin = req.headers.get("origin");
