@@ -24,6 +24,13 @@ export function evaluateCvOrphans({
     throw new TypeError("invalid_reconciliation_input");
   }
 
+  const pathCounts = new Map();
+  for (const object of objects) {
+    if (typeof object?.path === "string") {
+      pathCounts.set(object.path, (pathCounts.get(object.path) || 0) + 1);
+    }
+  }
+
   const summary = {
     mode: "dry_run",
     scanComplete,
@@ -33,6 +40,7 @@ export function evaluateCvOrphans({
     tooNewCount: 0,
     indeterminateCount: 0,
     malformedCount: 0,
+    duplicateCount: 0,
     deletionPerformed: false,
   };
 
@@ -47,6 +55,11 @@ export function evaluateCvOrphans({
     const match = OBJECT_PATH_PATTERN.exec(object.path);
     if (!match || !isValidDateOnly(match[1])) {
       summary.malformedCount += 1;
+      continue;
+    }
+
+    if (pathCounts.get(object.path) > 1) {
+      summary.duplicateCount += 1;
       continue;
     }
 
