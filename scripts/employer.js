@@ -96,7 +96,7 @@ async function loadTeam() {
 }
 async function verifySession(nextSession) {
   session = nextSession;
-  const data = await api("");
+  const data = await api("?view=employer");
   const organisations = data.organisations || [];
   if (!organisations.length) throw new Error("No active employer organisation was found for this account.");
   organisationSelect.replaceChildren(...organisations.map(org => {
