@@ -16,7 +16,6 @@ const organisationDetails = document.querySelector("#employer-organisation-detai
 const contactsNode = document.querySelector("#employer-contacts");
 const jobLinksNode = document.querySelector("#employer-job-links");
 const jobLinksPagination = document.querySelector("#employer-job-links-pagination");
-let jobLinksOffset = 0;
 const jobLinksPageSize = 25;
 const membersNode = document.querySelector("#employer-members");
 const invitationsNode = document.querySelector("#employer-invitations");
