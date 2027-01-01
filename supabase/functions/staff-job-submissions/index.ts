@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
-const origin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
+const origin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
 const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Vary": "Origin" };
 const json = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const text = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice(0, max) : "";
