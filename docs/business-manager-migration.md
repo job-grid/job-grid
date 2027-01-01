@@ -77,6 +77,10 @@ A separate `/employer` route now provides an employer-facing team workspace. It 
 
 The employer workspace now supports first-time organisation registration through the server-side `register_organisation` action, which creates the organisation and initial owner membership atomically. Existing members can view their organisation profile and private contacts. Active owners, admins and recruiters can create or update contacts through the server-side `save_contact` action; viewers remain read-only. Contact reads continue to be audited before private details are returned. The browser never writes employer tables directly. Organisation and contact UI is covered by source-level tests; disposable Supabase runtime tests remain outstanding.
 
+## Employer linked-jobs view added to PR #107
+
+The employer workspace now shows the organisation's existing `employer_job_links` as a read-only list containing the Job-Grid job ID, relationship status and linked date. It does not expose applicant data and does not grant employers job-editing or publishing permissions. Job publication continues through the existing staff review and publisher workflow. Source-level tests cover the display and verify that no employer publish/update action is exposed.
+
 ## Next implementation slices
 
 1. Add runtime integration tests against a disposable Supabase project for registration, contact writes, tenant isolation and audit rollback.
