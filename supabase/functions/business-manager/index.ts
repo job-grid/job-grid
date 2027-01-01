@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const memberRole = body.member_role;
       if (!uuid(employerId) || email.length > 254 ||
-          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
           !["owner", "admin", "recruiter", "viewer"].includes(String(memberRole))) {
         return json(422, { error: "Check the organisation, email address and team role." });
       }
