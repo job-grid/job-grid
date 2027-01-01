@@ -7,18 +7,11 @@ const oldPath = "2026-12-20/123e4567-e89b-12d3-a456-426614174000.pdf";
 const recentPath = "2026-12-31/123e4567-e89b-12d3-a456-426614174001.docx";
 
 function run(objects, statuses = {}, scanComplete = true) {
-  return evaluateCvOrphans({
-    objects,
-    scanComplete,
-    referenceStatusByPath: statuses,
-    now,
-  });
+  return evaluateCvOrphans({ objects, scanComplete, referenceStatusByPath: statuses, now });
 }
 
 test("old, well-formed, unreferenced object is only reported as eligible", () => {
-  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], {
-    [oldPath]: "unreferenced",
-  });
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], { [oldPath]: "unreferenced" });
   assert.equal(result.eligibleCount, 1);
   assert.equal(result.mode, "dry_run");
   assert.equal(result.deletionPerformed, false);
@@ -26,17 +19,13 @@ test("old, well-formed, unreferenced object is only reported as eligible", () =>
 });
 
 test("referenced objects are preserved", () => {
-  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], {
-    [oldPath]: "referenced",
-  });
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], { [oldPath]: "referenced" });
   assert.equal(result.referencedCount, 1);
   assert.equal(result.eligibleCount, 0);
 });
 
 test("objects inside the seven-day grace period are preserved", () => {
-  const result = run([{ path: recentPath, createdAt: "2026-12-31T08:00:00Z" }], {
-    [recentPath]: "unreferenced",
-  });
+  const result = run([{ path: recentPath, createdAt: "2026-12-31T08:00:00Z" }], { [recentPath]: "unreferenced" });
   assert.equal(result.tooNewCount, 1);
   assert.equal(result.eligibleCount, 0);
 });
@@ -48,20 +37,26 @@ test("malformed object paths are never eligible", () => {
 });
 
 test("unknown database lookup is preserved as indeterminate", () => {
-  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], {
-    [oldPath]: "unknown",
-  });
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], { [oldPath]: "unknown" });
   assert.equal(result.indeterminateCount, 1);
   assert.equal(result.eligibleCount, 0);
 });
 
 test("incomplete storage scan blocks every eligibility decision", () => {
-  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], {
-    [oldPath]: "unreferenced",
-  }, false);
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], { [oldPath]: "unreferenced" }, false);
   assert.equal(result.scanComplete, false);
   assert.equal(result.eligibleCount, 0);
   assert.equal(result.indeterminateCount, 1);
+});
+
+test("duplicate storage paths are always indeterminate", () => {
+  const objects = [
+    { path: oldPath, createdAt: "2026-12-20T08:00:00Z" },
+    { path: oldPath, createdAt: "2026-12-20T08:00:00Z" },
+  ];
+  const result = run(objects, { [oldPath]: "unreferenced" });
+  assert.equal(result.duplicateCount, 2);
+  assert.equal(result.eligibleCount, 0);
 });
 
 test("invalid metadata is indeterminate and never eligible", () => {
@@ -71,9 +66,7 @@ test("invalid metadata is indeterminate and never eligible", () => {
 });
 
 test("summary contains no object paths or applicant details", () => {
-  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], {
-    [oldPath]: "unreferenced",
-  });
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }], { [oldPath]: "unreferenced" });
   const serialized = JSON.stringify(result);
   assert.equal(serialized.includes(oldPath), false);
   assert.equal(serialized.includes("applicant"), false);
