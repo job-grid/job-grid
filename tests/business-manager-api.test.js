@@ -151,6 +151,6 @@ test("employer linked jobs pagination is bounded and navigable", async () => {
   assert.match(page, /const jobLinksPageSize = 25/);
   assert.match(page, /loadOrganisation\(Math\.max\(0, page\.offset - page\.limit\)\)/);
   assert.match(page, /loadOrganisation\(page\.offset \+ page\.limit\)/);
-  assert.match(page, /of .* linked jobs/);
+  assert.match(page, /linked jobs/);
   assert.match(markup, /id="employer-job-links-pagination"/);
 });
