@@ -118,6 +118,57 @@ Deno.serve(async (req) => {
       if (error) return json(error.code === "P0002" ? 404 : 422, { error: "Contact could not be saved. Check the details and try again." });
       return json(200, { contact: data });
     }
+    if (action === "invite_member") {
+      const employerId = body.employer_id;
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const memberRole = body.member_role;
+      if (!uuid(employerId) || email.length > 254 ||
+          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+          !["owner", "admin", "recruiter", "viewer"].includes(String(memberRole))) {
+        return json(422, { error: "Check the organisation, email address and team role." });
+      }
+      const { data: invitationId, error: startError } = await db.rpc("employer_invitation_start", {
+        p_actor_id: userId, p_employer_id: employerId, p_email: email, p_role: memberRole,
+      });
+      if (startError) {
+        const status = startError.code === "42501" ? 403 : startError.code === "23505" ? 409 : 422;
+        return json(status, { error: "The invitation could not be started. Check your organisation permissions and existing membership." });
+      }
+      const siteOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
+      if (siteOrigin !== "https://job-grid.co.ke" && siteOrigin !== "https://www.job-grid.co.ke") {
+        await db.rpc("employer_invitation_fail", { p_invitation_id: invitationId });
+        return json(503, { error: "Invitation delivery is not configured for this site." });
+      }
+      const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(email, {
+        redirectTo: siteOrigin + "/business/invite.html?invitation=" + encodeURIComponent(invitationId),
+        data: { employer_invitation_id: invitationId },
+      });
+      if (inviteError || !invited.user?.id) {
+        await db.rpc("employer_invitation_fail", { p_invitation_id: invitationId });
+        return json(422, { error: "The invitation email could not be sent. Confirm the address and try again." });
+      }
+      const { error: finalizeError } = await db.rpc("employer_invitation_finalize", {
+        p_invitation_id: invitationId, p_invited_user_id: invited.user.id,
+      });
+      if (finalizeError) {
+        // Do not grant membership on a partial failure. The invitation remains non-authorizing
+        // and requires an administrator to reconcile before another email is sent.
+        return json(503, { error: "The email was sent, but membership setup needs administrator reconciliation. No access has been granted." });
+      }
+      return json(202, { invitation: { id: invitationId, email, member_role: memberRole, status: "sent" } });
+    }
+    if (action === "accept_invitation") {
+      const invitationId = body.invitation_id;
+      if (!uuid(invitationId)) return json(422, { error: "The invitation link is not valid." });
+      const { data, error } = await db.rpc("employer_invitation_accept", {
+        p_actor_id: userId, p_invitation_id: invitationId,
+      });
+      if (error) {
+        const status = error.code === "42501" ? 403 : error.code === "P0002" ? 404 : 422;
+        return json(status, { error: "This invitation is invalid, expired, or does not match your verified email." });
+      }
+      return json(200, { membership: data });
+    }
     if (action === "manage_membership") {
       const employerId = body.employer_id;
       const membershipId = body.membership_id;
