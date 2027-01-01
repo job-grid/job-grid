@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta name="referrer" content="same-origin" />
+  <title>Business Manager — Job-Grid</title>
+  <link rel="stylesheet" href="/styles/tokens.css" />
+  <link rel="stylesheet" href="/styles/global.css" />
+  <link rel="stylesheet" href="/styles/business.css" />
+  <script type="module" src="/scripts/business.js"></script>
+</head>
+<body>
+  <main class="business-shell">
+    <header class="business-header">
+      <a class="business-brand" href="/" aria-label="Job-Grid home"><span class="business-mark">JG</span><span><strong>Job-Grid</strong><small>Business Manager</small></span></a>
+      <button id="business-sign-out" class="button button-secondary" type="button" hidden>Sign out</button>
+    </header>
+    <section id="business-login" class="business-card" aria-labelledby="business-title">
+      <p class="business-eyebrow">RESTRICTED WORKSPACE</p>
+      <h1 id="business-title">Business Manager</h1>
+      <p>Sign in with your existing Job-Grid staff account to manage recruitment operations.</p>
+      <form id="business-login-form">
+        <label for="business-email">Staff email</label>
+        <input id="business-email" type="email" autocomplete="username" maxlength="254" required />
+        <label for="business-password">Password</label>
+        <input id="business-password" type="password" autocomplete="current-password" required />
+        <button class="button button-primary" type="submit">Sign in securely</button>
+      </form>
+      <p id="business-status" class="business-status" role="status" aria-live="polite"></p>
+    </section>
+    <section id="business-workspace" hidden>
+      <div class="business-welcome"><div><p class="business-eyebrow">JOB-GRID OPERATIONS</p><h1>Business workspace</h1><p id="business-identity">Your staff session is verified.</p></div><span class="business-secure">Staff access verified</span></div>
+      <div class="business-grid">
+        <a class="business-tile" href="/staff-jobs.html"><span class="business-tile-icon">01</span><h2>Job adverts</h2><p>Create, review and publish job listings using the existing staff workflow.</p><span class="business-link">Open job management →</span></a>
+        <a class="business-tile" href="/staff-job-submissions.html"><span class="business-tile-icon">02</span><h2>Employer submissions</h2><p>Review employer-submitted vacancies and manage their approval workflow.</p><span class="business-link">Open submissions →</span></a>
+        <a class="business-tile" href="/staff.html"><span class="business-tile-icon">03</span><h2>Candidate applications</h2><p>Review private candidate applications, access CVs securely and add internal notes.</p><span class="business-link">Open applications →</span></a>
+      </div>
+      <div class="business-notice"><strong>Migration in progress</strong><p>Employer CRM, campaigns, payments, AI advert writing, AI screening, recruitment reports and team administration are being rebuilt on Job-Grid's own infrastructure. They are not yet enabled here. The old AppDeploy workspace remains separate until data and workflow verification is complete.</p></div>
+    </section>
+    <footer class="business-footer"><a href="/">Return to Job-Grid</a><span>Private staff workspace · Do not share candidate information</span></footer>
+  </main>
+</body>
+</html>

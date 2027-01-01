@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
-const origin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
+const origin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
 const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Vary": "Origin" };
 const json = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const text = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -19,9 +19,21 @@ Deno.serve(async req => {
  const roles=(roleRows??[]).map(r=>r.role);
  if(!roles.some(r=>["reviewer","publisher","system_admin"].includes(r))) return json(403,{error:"This account cannot review job submissions."});
  if(req.method==="GET"){
-  const {data,error}=await db.from("job_submissions").select("*").order("created_at",{ascending:false}).limit(100);
+  const params=new URL(req.url).searchParams;
+  const rawLimit=Number(params.get("limit")??"100");
+  const rawOffset=Number(params.get("offset")??"0");
+  if(!Number.isInteger(rawLimit)||rawLimit<1||rawLimit>100||
+     !Number.isInteger(rawOffset)||rawOffset<0||rawOffset>1000000){
+   return json(422,{error:"Use a limit from 1 to 100 and a non-negative offset."});
+  }
+  const {data,error,count}=await db.from("job_submissions")
+   .select("*",{count:"exact"}).order("created_at",{ascending:false})
+   .range(rawOffset,rawOffset+rawLimit-1);
   if(error) return json(503,{error:"Could not load submissions."});
-  return json(200,{submissions:data??[],roles});
+  const submissions=data??[], total=count??rawOffset+submissions.length;
+  return json(200,{submissions,roles,pagination:{
+   limit:rawLimit,offset:rawOffset,total,has_more:rawOffset+submissions.length<total
+  }});
  }
  let body:Record<string,unknown>;
  try{body=await req.json();}catch{return json(400,{error:"Invalid request."});}
