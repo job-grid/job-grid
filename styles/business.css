@@ -10,3 +10,13 @@
 .employer-team-table th{color:#526176;font-size:.76rem;text-transform:uppercase;letter-spacing:.04em}
 .employer-team-table button,.employer-team-table select{min-height:36px;border:1px solid #cbd5e1;border-radius:7px;padding:.35rem .5rem;background:#fff}
 @media(max-width:600px){.employer-panel{padding:1rem}.employer-team-table{font-size:.8rem}}
+
+.employer-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:.5rem 0 1rem}
+.employer-detail{display:grid;gap:.25rem;padding:.75rem;border:1px solid #e2e8f0;border-radius:9px;min-width:0}
+.employer-detail strong{font-size:.75rem;color:#64748b;text-transform:uppercase;letter-spacing:.04em}
+.employer-detail span{overflow-wrap:anywhere}
+.employer-check{display:flex;align-items:center;gap:.55rem;font-weight:500!important}
+.employer-check input{width:18px;min-height:18px;margin:0}
+.employer-actions{display:flex;gap:.65rem;flex-wrap:wrap}
+.employer-actions .button{padding:.65rem 1rem}
+@media(max-width:600px){.employer-details{grid-template-columns:1fr}}
