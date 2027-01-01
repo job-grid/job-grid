@@ -77,3 +77,21 @@ test("invalid scan input is rejected", () => {
     objects: [], scanComplete: "yes", referenceStatusByPath: {}, now,
   }), /invalid_reconciliation_input/);
 });
+
+test("missing reference status is indeterminate", () => {
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }]);
+  assert.equal(result.indeterminateCount, 1);
+  assert.equal(result.eligibleCount, 0);
+});
+
+test("future-dated storage objects are preserved", () => {
+  const result = run([{ path: oldPath, createdAt: "2027-01-02T08:00:00Z" }], { [oldPath]: "unreferenced" });
+  assert.equal(result.tooNewCount, 1);
+  assert.equal(result.eligibleCount, 0);
+});
+
+test("array and Date reference maps are rejected", () => {
+  const object = [{ path: oldPath, createdAt: "2026-12-20T08:00:00Z" }];
+  assert.throws(() => evaluateCvOrphans({ objects: object, scanComplete: true, referenceStatusByPath: [], now }), /invalid_reconciliation_input/);
+  assert.throws(() => evaluateCvOrphans({ objects: object, scanComplete: true, referenceStatusByPath: new Date(), now }), /invalid_reconciliation_input/);
+});
