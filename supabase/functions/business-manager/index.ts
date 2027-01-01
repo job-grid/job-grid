@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const origin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
+const canonicalOrigin = "https://jobs-grid.co.ke";
+const configuredOrigin = Deno.env.get("SITE_ORIGIN");
+const origin = canonicalOrigin;
 const headers = {
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -21,6 +23,7 @@ const optional = (value: unknown, max: number): string | null | undefined =>
     typeof value === "string" && value.trim().length <= max ? value.trim() : undefined;
 
 Deno.serve(async (req) => {
+  if (configuredOrigin && configuredOrigin !== canonicalOrigin) return json(503, { error: "SITE_ORIGIN must be https://jobs-grid.co.ke." });
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "GET" && req.method !== "POST") return json(405, { error: "Method not allowed." });
   const requestOrigin = req.headers.get("origin");
@@ -134,13 +137,8 @@ Deno.serve(async (req) => {
         const status = startError.code === "42501" ? 403 : startError.code === "23505" ? 409 : 422;
         return json(status, { error: "The invitation could not be started. Check your organisation permissions and existing membership." });
       }
-      const siteOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://job-grid.co.ke";
-      if (siteOrigin !== "https://job-grid.co.ke" && siteOrigin !== "https://www.job-grid.co.ke") {
-        await db.rpc("employer_invitation_fail", { p_invitation_id: invitationId });
-        return json(503, { error: "Invitation delivery is not configured for this site." });
-      }
       const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(email, {
-        redirectTo: siteOrigin + "/business/invite.html?invitation=" + encodeURIComponent(invitationId),
+        redirectTo: origin + "/business/invite.html?invitation=" + encodeURIComponent(invitationId),
         data: { employer_invitation_id: invitationId },
       });
       if (inviteError || !invited.user?.id) {
