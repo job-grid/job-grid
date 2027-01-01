@@ -83,3 +83,19 @@ The current public schema therefore represents a smaller core job-board and staf
 ## Release decision
 
 **No production migration should be applied based on this reconciliation alone.** The migration history has unresolved source/version drift, and the two occupation-related migrations are not deployed in production. A safe next step is to recover the missing migration source and create an explicit, reviewed baseline-to-repository mapping.
+
+## Follow-up source-recovery investigation — 1 January 2027
+
+A read-only GitHub history investigation was performed for the missing production ledger entry `20261016151919_add_candidate_staff_access_audit`.
+
+- Exact-filename path history query returned no commits for `supabase/migrations/20261016151919_add_candidate_staff_access_audit.sql`.
+- GitHub code searches for the version and migration name returned no matching repository results.
+- Commit searches for `20261016151919`, `add_candidate_staff_access_audit`, and `candidate_staff_access_audit` returned no matching commits.
+- The merged candidate application PR #58 (16 October 2026) was inspected, including its commit list and changed-file list. It contains `20261016150000_add_private_candidate_applications.sql`, but no separate staff-audit migration. Its staff Edge Function writes events to `audit_logs`, but the PR does not define the missing migration's DDL.
+- The repository's recorded migration-file history contains no later addition or deletion of the missing filename. Branch searches also did not identify a matching audit or candidate migration branch.
+
+**Conclusion:** the original SQL cannot currently be recovered from the connected repository's accessible Git history, branches, or PR #58. The production ledger entry is real evidence of a migration version recorded in production, but its source is not represented in the repository history examined. It may have been created outside the tracked repository (for example, from an uncommitted local migration or a direct operational process); this remains a hypothesis, not a proven origin.
+
+**Next safe recovery sources:** check historical developer workspaces/backups, archived repository bundles, CI artifacts, and any saved Supabase CLI migration directories from the period. Compare any recovered SQL against the live definitions of `audit_logs`, relevant indexes, policies, grants, triggers, and functions. Do not reconstruct or apply a replacement merely from the migration name or current object presence.
+
+No production changes were made during this investigation.
