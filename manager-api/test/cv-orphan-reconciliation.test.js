@@ -95,3 +95,16 @@ test("array and Date reference maps are rejected", () => {
   assert.throws(() => evaluateCvOrphans({ objects: object, scanComplete: true, referenceStatusByPath: [], now }), /invalid_reconciliation_input/);
   assert.throws(() => evaluateCvOrphans({ objects: object, scanComplete: true, referenceStatusByPath: new Date(), now }), /invalid_reconciliation_input/);
 });
+
+test("non-ISO and timezone-free timestamps are indeterminate", () => {
+  for (const createdAt of ["2026-12-20", "2026-12-20T08:00:00", "20 Dec 2026"]) {
+    const result = run([{ path: oldPath, createdAt }], { [oldPath]: "unreferenced" });
+    assert.equal(result.indeterminateCount, 1);
+    assert.equal(result.eligibleCount, 0);
+  }
+});
+
+test("valid ISO timestamps with offsets remain accepted", () => {
+  const result = run([{ path: oldPath, createdAt: "2026-12-20T11:00:00.123456+03:00" }], { [oldPath]: "unreferenced" });
+  assert.equal(result.eligibleCount, 1);
+});
