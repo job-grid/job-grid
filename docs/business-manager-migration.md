@@ -81,6 +81,8 @@ The employer workspace now supports first-time organisation registration through
 
 The employer workspace now shows the organisation's existing `employer_job_links` as a read-only list containing the Job-Grid job ID, relationship status and linked date. It does not expose applicant data and does not grant employers job-editing or publishing permissions. Job publication continues through the existing staff review and publisher workflow. Source-level tests cover the display and verify that no employer publish/update action is exposed.
 
+The linked-jobs API query is explicitly scoped by the selected employer ID and returns only the relationship ID, Job-Grid job ID, relationship status and creation date. It does not join candidate applications or return applicant contact details or CV paths. The employer workspace currently displays the latest 100 links; larger employer histories need a paginated UI before this section is treated as a complete job-history view.
+
 ## Next implementation slices
 
 1. Add runtime integration tests against a disposable Supabase project for registration, contact writes, tenant isolation and audit rollback.
