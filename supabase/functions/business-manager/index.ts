@@ -212,7 +212,7 @@ Deno.serve(async (req) => {
       .select("employer_id").eq("user_id", userId).eq("membership_status", "active");
     if (membershipError) return json(503, { error: "Could not verify employer membership." });
     allowedIds = [...new Set((memberships ?? []).map((row) => row.employer_id))];
-    if (!allowedIds.length) return json(403, { error: "No active employer organisation access was found." });
+    if (!allowedIds.length && params.get("view") !== "employer") return json(403, { error: "No active employer organisation access was found." });
   }
 
   const teamView = params.get("view") === "team";
