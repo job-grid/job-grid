@@ -6,15 +6,21 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 const login = document.querySelector("#employer-login");
 const workspace = document.querySelector("#employer-workspace");
+const registration = document.querySelector("#employer-register");
 const signOut = document.querySelector("#employer-sign-out");
 const status = document.querySelector("#employer-status");
+const registerStatus = document.querySelector("#employer-register-status");
 const teamStatus = document.querySelector("#employer-team-status");
 const organisationSelect = document.querySelector("#employer-organisation");
+const organisationDetails = document.querySelector("#employer-organisation-details");
+const contactsNode = document.querySelector("#employer-contacts");
 const membersNode = document.querySelector("#employer-members");
 const invitationsNode = document.querySelector("#employer-invitations");
 const inviteForm = document.querySelector("#employer-invite-form");
+const contactForm = document.querySelector("#employer-contact-form");
 let session = null;
 let permissions = { actor_role: "viewer", can_invite_admin: false };
+let canEditContacts = false;
 
 function message(node, value) { node.textContent = value; }
 async function api(path, options = {}) {
@@ -26,9 +32,6 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "The request could not be completed.");
   return data;
-}
-function escapeText(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 function renderTable(target, rows, columns, empty) {
   if (!rows.length) { target.textContent = empty; return; }
@@ -51,58 +54,109 @@ function renderTable(target, rows, columns, empty) {
   }
   table.append(body); target.replaceChildren(table);
 }
-async function loadTeam() {
+function resetContactForm() { contactForm.reset(); document.querySelector("#employer-contact-id").value = ""; }
+async function loadOrganisation() {
   const employerId = organisationSelect.value;
   if (!employerId) return;
-  message(teamStatus, "Loading team…");
-  const data = await api("?view=team&employer_id=" + encodeURIComponent(employerId));
-  permissions = data.permissions;
-  const role = document.querySelector("#employer-invite-role");
-  for (const option of role.options) option.disabled = ["owner", "admin"].includes(option.value) && !permissions.can_invite_admin;
-  renderTable(membersNode, data.members, [
-    { label: "Email", key: "email" }, { label: "Role", key: "member_role" },
-    { label: "Status", key: "membership_status" },
-    { label: "Change role", render: member => {
-      const select = document.createElement("select");
-      for (const value of ["owner", "admin", "recruiter", "viewer"]) {
-        const option = document.createElement("option"); option.value = value; option.textContent = value;
-        option.selected = value === member.member_role; option.disabled = ["owner", "admin"].includes(value) && !permissions.can_invite_admin;
-        select.append(option);
-      }
-      select.disabled = member.user_id === session.user.id;
-      select.addEventListener("change", async () => {
-        try { await api("", { method: "POST", body: JSON.stringify({ action: "manage_membership", employer_id: employerId, membership_id: member.id, operation: "set_role", member_role: select.value }) }); await loadTeam(); }
-        catch (error) { message(teamStatus, error.message); await loadTeam(); }
-      });
-      return select;
-    }},
-    { label: "Access", render: member => {
-      const button = document.createElement("button"); button.type = "button";
-      button.textContent = member.membership_status === "active" ? "Suspend" : "Activate";
-      button.disabled = member.user_id === session.user.id;
-      button.addEventListener("click", async () => {
-        const next = member.membership_status === "active" ? "suspended" : "active";
-        try { await api("", { method: "POST", body: JSON.stringify({ action: "manage_membership", employer_id: employerId, membership_id: member.id, operation: "set_status", membership_status: next }) }); await loadTeam(); }
-        catch (error) { message(teamStatus, error.message); }
+  const data = await api("?employer_id=" + encodeURIComponent(employerId));
+  const org = data.organisation;
+  canEditContacts = ["owner", "admin", "recruiter"].includes(permissions.actor_role);
+  organisationDetails.replaceChildren();
+  for (const [label, value] of [
+    ["Legal name", org.legal_name], ["Country", org.country_code], ["Location", [org.city, org.region].filter(Boolean).join(", ")],
+    ["Industry", org.industry], ["Company size", org.company_size], ["Verification", org.verification_status],
+    ["Website", org.website],
+  ]) {
+    const item = document.createElement("div"); item.className = "employer-detail";
+    const strong = document.createElement("strong"); strong.textContent = label;
+    const span = document.createElement("span"); span.textContent = value || "Not provided";
+    item.append(strong, span); organisationDetails.append(item);
+  }
+  contactForm.hidden = !canEditContacts;
+  renderTable(contactsNode, data.contacts, [
+    { label: "Name", key: "contact_name" }, { label: "Email", key: "email" },
+    { label: "Phone", key: "phone" }, { label: "Title", key: "job_title" },
+    { label: "Primary", render: row => document.createTextNode(row.is_primary ? "Yes" : "No") },
+    { label: "Edit", render: row => {
+      const button = document.createElement("button"); button.type = "button"; button.textContent = "Edit";
+      button.disabled = !canEditContacts;
+      button.addEventListener("click", () => {
+        document.querySelector("#employer-contact-id").value = row.id;
+        document.querySelector("#employer-contact-name").value = row.contact_name || "";
+        document.querySelector("#employer-contact-email").value = row.email || "";
+        document.querySelector("#employer-contact-phone").value = row.phone || "";
+        document.querySelector("#employer-contact-title").value = row.job_title || "";
+        document.querySelector("#employer-contact-primary").checked = row.is_primary === true;
+        contactForm.scrollIntoView({ behavior: "smooth", block: "center" });
       });
       return button;
     }},
-  ], "No team members found.");
-  renderTable(invitationsNode, data.invitations, [
-    { label: "Email", key: "email" }, { label: "Role", key: "invited_role" },
-    { label: "Status", key: "invitation_status" }, { label: "Expires", render: row => document.createTextNode(new Date(row.expires_at).toLocaleDateString()) },
-  ], "No pending invitations.");
+  ], "No contacts have been added.");
+}
+async function loadTeam() {
+  const employerId = organisationSelect.value;
+  if (!employerId) return;
+  message(teamStatus, "Loading organisation…");
+  permissions = { actor_role: "viewer", can_invite_admin: false };
+  await loadOrganisation();
+  try {
+    const data = await api("?view=team&employer_id=" + encodeURIComponent(employerId));
+    permissions = data.permissions;
+    canEditContacts = ["owner", "admin", "recruiter"].includes(permissions.actor_role);
+    contactForm.hidden = !canEditContacts;
+    const role = document.querySelector("#employer-invite-role");
+    for (const option of role.options) option.disabled = ["owner", "admin"].includes(option.value) && !permissions.can_invite_admin;
+    renderTable(membersNode, data.members, [
+      { label: "Email", key: "email" }, { label: "Role", key: "member_role" }, { label: "Status", key: "membership_status" },
+      { label: "Change role", render: member => {
+        const select = document.createElement("select");
+        for (const value of ["owner", "admin", "recruiter", "viewer"]) {
+          const option = document.createElement("option"); option.value = value; option.textContent = value;
+          option.selected = value === member.member_role; option.disabled = ["owner", "admin"].includes(value) && !permissions.can_invite_admin;
+          select.append(option);
+        }
+        select.disabled = member.user_id === session.user.id || !["owner", "admin"].includes(permissions.actor_role);
+        select.addEventListener("change", async () => {
+          try { await api("", { method: "POST", body: JSON.stringify({ action: "manage_membership", employer_id: employerId, membership_id: member.id, operation: "set_role", member_role: select.value }) }); await loadTeam(); }
+          catch (error) { message(teamStatus, error.message); await loadTeam(); }
+        });
+        return select;
+      }},
+      { label: "Access", render: member => {
+        const button = document.createElement("button"); button.type = "button";
+        button.textContent = member.membership_status === "active" ? "Suspend" : "Activate";
+        button.disabled = member.user_id === session.user.id || !["owner", "admin"].includes(permissions.actor_role);
+        button.addEventListener("click", async () => {
+          const next = member.membership_status === "active" ? "suspended" : "active";
+          try { await api("", { method: "POST", body: JSON.stringify({ action: "manage_membership", employer_id: employerId, membership_id: member.id, operation: "set_status", membership_status: next }) }); await loadTeam(); }
+          catch (error) { message(teamStatus, error.message); }
+        });
+        return button;
+      }},
+    ], "No team members found.");
+    renderTable(invitationsNode, data.invitations, [
+      { label: "Email", key: "email" }, { label: "Role", key: "invited_role" },
+      { label: "Status", key: "invitation_status" }, { label: "Expires", render: row => document.createTextNode(new Date(row.expires_at).toLocaleDateString()) },
+    ], "No pending invitations.");
+  } catch (error) {
+    membersNode.textContent = "Team management is available to organisation owners and admins.";
+    invitationsNode.textContent = "";
+  }
   message(teamStatus, "");
 }
 async function verifySession(nextSession) {
   session = nextSession;
   const data = await api("?view=employer");
   const organisations = data.organisations || [];
-  if (!organisations.length) throw new Error("No active employer organisation was found for this account.");
+  login.hidden = true; signOut.hidden = false;
+  if (!organisations.length) {
+    workspace.hidden = true; registration.hidden = false;
+    return;
+  }
+  registration.hidden = true; workspace.hidden = false;
   organisationSelect.replaceChildren(...organisations.map(org => {
     const option = document.createElement("option"); option.value = org.id; option.textContent = org.display_name; return option;
   }));
-  login.hidden = true; workspace.hidden = false; signOut.hidden = false;
   await loadTeam();
 }
 document.querySelector("#employer-login-form").addEventListener("submit", async event => {
@@ -116,6 +170,25 @@ document.querySelector("#employer-login-form").addEventListener("submit", async 
     if (error || !data.session) throw new Error("Sign-in failed. Check your details and email verification.");
     await verifySession(data.session);
   } catch (error) { await supabase.auth.signOut(); session = null; message(status, error.message); }
+  finally { button.disabled = false; }
+});
+document.querySelector("#employer-register-form").addEventListener("submit", async event => {
+  event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
+  message(registerStatus, "Registering your organisation…");
+  try {
+    await api("", { method: "POST", body: JSON.stringify({
+      action: "register_organisation",
+      legal_name: document.querySelector("#org-legal-name").value.trim(),
+      display_name: document.querySelector("#org-display-name").value.trim(),
+      country_code: document.querySelector("#org-country").value.trim().toUpperCase(),
+      website: document.querySelector("#org-website").value.trim() || null,
+      region: document.querySelector("#org-region").value.trim() || null,
+      city: document.querySelector("#org-city").value.trim() || null,
+      industry: document.querySelector("#org-industry").value.trim() || null,
+      company_size: document.querySelector("#org-size").value || null,
+    }) });
+    registration.hidden = true; await verifySession(session);
+  } catch (error) { message(registerStatus, error.message); }
   finally { button.disabled = false; }
 });
 organisationSelect.addEventListener("change", () => loadTeam().catch(error => message(teamStatus, error.message)));
@@ -132,14 +205,31 @@ inviteForm.addEventListener("submit", async event => {
   } catch (error) { message(teamStatus, error.message); }
   finally { button.disabled = false; }
 });
+contactForm.addEventListener("submit", async event => {
+  event.preventDefault(); const button = contactForm.querySelector('button[type="submit"]'); button.disabled = true;
+  try {
+    await api("", { method: "POST", body: JSON.stringify({
+      action: "save_contact", employer_id: organisationSelect.value,
+      contact_id: document.querySelector("#employer-contact-id").value || null,
+      contact_name: document.querySelector("#employer-contact-name").value.trim(),
+      email: document.querySelector("#employer-contact-email").value.trim() || null,
+      phone: document.querySelector("#employer-contact-phone").value.trim() || null,
+      job_title: document.querySelector("#employer-contact-title").value.trim() || null,
+      is_primary: document.querySelector("#employer-contact-primary").checked,
+    }) });
+    resetContactForm(); message(teamStatus, "Contact saved."); await loadOrganisation();
+  } catch (error) { message(teamStatus, error.message); }
+  finally { button.disabled = false; }
+});
+document.querySelector("#employer-contact-cancel").addEventListener("click", resetContactForm);
 signOut.addEventListener("click", async () => {
   const { error } = await supabase.auth.signOut();
   if (error) { message(status, "Sign-out could not be confirmed."); return; }
-  session = null; workspace.hidden = true; login.hidden = false; signOut.hidden = true;
+  session = null; workspace.hidden = true; registration.hidden = true; login.hidden = false; signOut.hidden = true;
 });
-supabase.auth.onAuthStateChange((_event, nextSession) => { if (!nextSession) { session = null; workspace.hidden = true; login.hidden = false; signOut.hidden = true; } });
+supabase.auth.onAuthStateChange((_event, nextSession) => { if (!nextSession) { session = null; workspace.hidden = true; registration.hidden = true; login.hidden = false; signOut.hidden = true; } });
 const { data } = await supabase.auth.getSession();
 if (data.session) {
   try { await verifySession(data.session); }
-  catch (error) { await supabase.auth.signOut(); message(status, error.message); }
+  catch (error) { await supabase.auth.signOut(); session = null; message(status, error.message); }
 }
