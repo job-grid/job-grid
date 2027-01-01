@@ -97,7 +97,6 @@ async function loadOrganisation(offset = 0) {
   ], "No contacts have been added.");
   const jobLinks = data.job_links || [];
   const page = data.job_links_pagination || { limit: jobLinksPageSize, offset, total: jobLinks.length, has_more: false };
-  jobLinksOffset = page.offset;
   renderTable(jobLinksNode, jobLinks, [
     { label: "Job ID", key: "job_id" },
     { label: "Relationship", key: "relationship_status" },
