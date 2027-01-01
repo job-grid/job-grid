@@ -138,7 +138,19 @@ test("linked jobs are scoped to the selected employer and expose no applicant da
   const linkQuery = source.slice(source.indexOf('from("employer_job_links")'), source.indexOf('if (contactsResult.error'));
   assert.match(linkQuery, /select\("id,job_id,relationship_status,created_at"\)/);
   assert.match(linkQuery, /eq\("employer_id", employerId\)/);
-  assert.match(linkQuery, /limit\(100\)/);
+  assert.match(linkQuery, /count: "exact"/);
+  assert.match(linkQuery, /range\(rawOffset, rawOffset \+ rawLimit - 1\)/);
+  assert.match(source, /job_links_pagination:/);
   assert.doesNotMatch(linkQuery, /candidate_applications|applicant_email|cv_path|phone/);
   assert.match(source, /job_links: linksResult\.data \?\? \[\]/);
+});
+
+test("employer linked jobs pagination is bounded and navigable", async () => {
+  const page = await readFile(new URL("../scripts/employer.js", import.meta.url), "utf8");
+  const markup = await readFile(new URL("../employer/index.html", import.meta.url), "utf8");
+  assert.match(page, /const jobLinksPageSize = 25/);
+  assert.match(page, /loadOrganisation\(Math\.max\(0, page\.offset - page\.limit\)\)/);
+  assert.match(page, /loadOrganisation\(page\.offset \+ page\.limit\)/);
+  assert.match(page, /of .* linked jobs/);
+  assert.match(markup, /id="employer-job-links-pagination"/);
 });
