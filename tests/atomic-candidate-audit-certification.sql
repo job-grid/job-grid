@@ -68,6 +68,15 @@ BEGIN
   IF (SELECT count(*) FROM public.audit_logs WHERE action = 'candidate_application_status_changed') <> 1 THEN
     RAISE EXCEPTION 'successful status mutation did not create exactly one audit row';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM public.audit_logs
+     WHERE action = 'candidate_application_status_changed'
+       AND details->>'previous_status' = 'submitted'
+       AND details->>'status' = 'shortlisted'
+  ) THEN
+    RAISE EXCEPTION 'status audit did not preserve previous and new status values';
+  END IF;
 END
 $$;
 
