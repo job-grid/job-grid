@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const migration = await readFile(new URL("../supabase/migrations/20261016150000_add_private_candidate_applications.sql", import.meta.url), "utf8");
+const auditMigration = await readFile(new URL("../supabase/migrations/20270102120000_atomic_candidate_application_audit.sql", import.meta.url), "utf8");
 const submit = await readFile(new URL("../supabase/functions/submit-application/index.ts", import.meta.url), "utf8");
 const staff = await readFile(new URL("../supabase/functions/staff-applications/index.ts", import.meta.url), "utf8");
 const vacancies = await readFile(new URL("../scripts/vacancies.js", import.meta.url), "utf8");
@@ -47,7 +48,9 @@ test("staff endpoint verifies authentication and staff roles before access", () 
   assert.match(staff, /staff_roles/);
   assert.match(staff, /reviewer.*system_admin/);
   assert.match(staff, /createSignedUrl\(application\.cv_storage_path, 60\)/);
-  assert.match(staff, /candidate_internal_note_added/);
+  assert.match(staff, /staff_application_audited_mutation/);
+  assert.match(auditMigration, /candidate_internal_note_added/);
+  assert.match(auditMigration, /candidate_application_status_changed/);
   assert.match(config, /\[functions\.staff-applications\]\s+verify_jwt = true/);
 });
 
