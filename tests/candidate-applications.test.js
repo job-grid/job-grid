@@ -48,7 +48,7 @@ test("candidate submission guard is private, transactional and idempotent", () =
   assert.match(submissionGuardTests, /fourth submission in one hour/);
 });
 
-test("candidate job cards route through Job Grid and do not expose external apply links", () => {
+test("candidate job cards route through Job Grid and do not expose external apply links", async () => {
   assert.match(vacancies, /Apply through Job Grid/);
   assert.match(vacancies, /\/apply\.html\?job=/);
   assert.doesNotMatch(vacancies, /Apply on employer site/);
