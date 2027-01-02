@@ -31,6 +31,8 @@ CREATE TRIGGER __test_reject_selected_audit
 BEFORE INSERT ON public.audit_logs
 FOR EACH ROW EXECUTE FUNCTION public.__test_reject_selected_audit();
 
+SET ROLE service_role;
+
 -- A failed status audit must roll back the status mutation.
 SELECT set_config('test.fail_audit_action', 'candidate_application_status_changed', false);
 DO $$
@@ -139,5 +141,6 @@ BEGIN
 END
 $$;
 
+RESET ROLE;
 DROP TRIGGER __test_reject_selected_audit ON public.audit_logs;
 DROP FUNCTION public.__test_reject_selected_audit();
