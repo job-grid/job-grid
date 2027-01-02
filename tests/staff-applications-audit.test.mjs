@@ -1,30 +1,75 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runAuditedMutation } from "../supabase/functions/_shared/audited-mutation.mjs";
 
 const source = await readFile(
   new URL("../supabase/functions/staff-applications/index.ts", import.meta.url),
   "utf8",
 );
 
-test("candidate status changes check audit insert failures", () => {
-  assert.match(
-    source,
-    /action: "candidate_application_status_changed"[\s\S]*?if \(auditError\)[\s\S]*?Application status was updated, but its audit record failed/,
-  );
+test("status and note routes both use the audited mutation helper", () => {
+  assert.match(source, /action === "status"[\s\S]*?runAuditedMutation/);
+  assert.match(source, /action === "note"[\s\S]*?runAuditedMutation/);
 });
 
-test("internal note creation checks audit insert failures", () => {
-  assert.match(
-    source,
-    /action: "candidate_internal_note_added"[\s\S]*?if \(auditError\)[\s\S]*?Internal note was saved, but its audit record failed/,
-  );
+test("successful mutation is followed by audit write and succeeds", async () => {
+  const calls = [];
+  const result = await runAuditedMutation({
+    mutate: async () => { calls.push("mutation"); return { error: null }; },
+    writeAudit: async () => { calls.push("audit"); return { error: null }; },
+  });
+
+  assert.deepEqual(calls, ["mutation", "audit"]);
+  assert.deepEqual(result, { stage: "success" });
 });
 
-test("audit failure responses warn staff not to repeat completed actions", () => {
-  const messages = [
-    "Application status was updated, but its audit record failed. Do not retry; contact an administrator.",
-    "Internal note was saved, but its audit record failed. Do not retry; contact an administrator.",
-  ];
-  for (const message of messages) assert.ok(source.includes(message));
+test("mutation failure prevents the audit write", async () => {
+  const calls = [];
+  const failure = new Error("mutation unavailable");
+  const result = await runAuditedMutation({
+    mutate: async () => { calls.push("mutation"); return { error: failure }; },
+    writeAudit: async () => { calls.push("audit"); return { error: null }; },
+  });
+
+  assert.deepEqual(calls, ["mutation"]);
+  assert.equal(result.stage, "mutation_failed");
+  assert.equal(result.error, failure);
+});
+
+test("audit failure is reported only after the mutation succeeds", async () => {
+  const calls = [];
+  const failure = new Error("audit unavailable");
+  const result = await runAuditedMutation({
+    mutate: async () => { calls.push("mutation"); return { error: null }; },
+    writeAudit: async () => { calls.push("audit"); return { error: failure }; },
+  });
+
+  assert.deepEqual(calls, ["mutation", "audit"]);
+  assert.equal(result.stage, "audit_failed");
+  assert.equal(result.error, failure);
+});
+
+test("thrown mutation errors are classified and do not trigger audit", async () => {
+  const failure = new Error("mutation transport failed");
+  let auditCalled = false;
+  const result = await runAuditedMutation({
+    mutate: async () => { throw failure; },
+    writeAudit: async () => { auditCalled = true; return { error: null }; },
+  });
+
+  assert.equal(result.stage, "mutation_failed");
+  assert.equal(result.error, failure);
+  assert.equal(auditCalled, false);
+});
+
+test("thrown audit errors are classified as audit failures", async () => {
+  const failure = new Error("audit transport failed");
+  const result = await runAuditedMutation({
+    mutate: async () => ({ error: null }),
+    writeAudit: async () => { throw failure; },
+  });
+
+  assert.equal(result.stage, "audit_failed");
+  assert.equal(result.error, failure);
 });
