@@ -36,9 +36,12 @@ function normalizePhone(value: unknown): string {
   return phone;
 }
 
-const baseUrl = () => Deno.env.get("MPESA_ENVIRONMENT") === "production"
-  ? "https://api.safaricom.co.ke"
-  : "https://sandbox.safaricom.co.ke";
+const baseUrl = () => {
+  if (required("MPESA_ENVIRONMENT") !== "production") {
+    throw new Error("Job-Grid payments are configured for the live Daraja API only.");
+  }
+  return "https://api.safaricom.co.ke";
+};
 
 async function accessToken(): Promise<string> {
   const key = required("MPESA_CONSUMER_KEY");
