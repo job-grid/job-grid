@@ -4,10 +4,26 @@
 BEGIN;
 
 ALTER TABLE public.candidate_applications
-  ADD COLUMN IF NOT EXISTS preferred_destinations jsonb NOT NULL DEFAULT '[]'::jsonb;
+  ADD COLUMN IF NOT EXISTS preferred_destinations jsonb;
+UPDATE public.candidate_applications
+   SET preferred_destinations = '[]'::jsonb
+ WHERE preferred_destinations IS NULL;
 ALTER TABLE public.candidate_applications
-  ADD CONSTRAINT candidate_applications_preferred_destinations_array_check
-  CHECK (jsonb_typeof(preferred_destinations) = 'array');
+  ALTER COLUMN preferred_destinations SET DEFAULT '[]'::jsonb,
+  ALTER COLUMN preferred_destinations SET NOT NULL;
+DO $constraint$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+     WHERE conname = 'candidate_applications_preferred_destinations_array_check'
+       AND conrelid = 'public.candidate_applications'::regclass
+  ) THEN
+    ALTER TABLE public.candidate_applications
+      ADD CONSTRAINT candidate_applications_preferred_destinations_array_check
+      CHECK (jsonb_typeof(preferred_destinations) = 'array');
+  END IF;
+END;
+$constraint$;
 
 CREATE TABLE public.candidate_submission_attempts (
   idempotency_key uuid PRIMARY KEY,
