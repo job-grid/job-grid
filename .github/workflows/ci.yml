@@ -190,3 +190,47 @@ jobs:
               "migration_row_count": migration_history["row_count"],
           }, sort_keys=True))
           PY
+
+  atomic-candidate-audit-certification:
+    name: Atomic candidate audit / Isolated PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: atomic_candidate_audit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d atomic_candidate_audit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: atomic_candidate_audit
+    steps:
+      - name: Checkout exact PR commit
+        uses: actions/checkout@v6
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify isolated PostgreSQL target
+        run: |
+          set -euo pipefail
+          test "$(psql -XAtq -c 'SELECT current_database()')" = "atomic_candidate_audit"
+          test "$(psql -XAtq -c 'SELECT current_setting(''server_version_num'')::int >= 170000')" = "t"
+      - name: Build synthetic Supabase-compatible schema
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/supabase-postgres-compat.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/atomic-candidate-audit-schema.sql
+      - name: Apply atomic RPC migration to disposable database
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20270102120000_atomic_candidate_application_audit.sql
+      - name: Verify transaction rollback, authorization and successful writes
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/atomic-candidate-audit-certification.sql
