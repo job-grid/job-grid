@@ -10,6 +10,8 @@ if (form) {
   const addDestination = document.querySelector("#add-destination");
   const destinationsJson = document.querySelector("#preferred-destinations-json");
   let countries = [];
+  // Keep the same key when a request is retried after a timeout or connection loss.
+  let idempotencyKey = crypto.randomUUID();
   const params = new URLSearchParams(window.location.search);
   const selectedJob = params.get("job") || "";
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(selectedJob)) jobId.value = selectedJob;
@@ -134,6 +136,7 @@ if (form) {
     try {
       const payload = new FormData(form);
       payload.set("preferred_destinations", JSON.stringify(destinations));
+      payload.set("idempotency_key", idempotencyKey);
       const response = await fetch(SUPABASE_URL + "/functions/v1/submit-application", {
         method: "POST",
         headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
@@ -142,6 +145,7 @@ if (form) {
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "Application service is not ready yet.");
       form.reset();
+      idempotencyKey = crypto.randomUUID();
       destinationList.replaceChildren();
       addDestinationRow();
       jobId.value = "";
