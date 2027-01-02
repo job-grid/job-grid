@@ -81,7 +81,7 @@ test("static build includes the application and restricted staff pages", () => {
   assert.match(build, /"staff\.js"/);
 });
 
-test("staff application listing uses bounded stable keyset pagination", () => {
+test("staff application listing uses bounded stable keyset pagination", async () => {
   assert.match(staff, /const PAGE_SIZE = 25/);
   assert.match(staff, /\.order\("submitted_at", \{ ascending: false \}\)\.order\("id", \{ ascending: false \}\)/);
   assert.match(staff, /\.limit\(PAGE_SIZE \+ 1\)/);
