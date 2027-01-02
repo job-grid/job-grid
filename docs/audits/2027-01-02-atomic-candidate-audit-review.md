@@ -4,7 +4,7 @@ Date: 2027-01-02
 
 ## Scope
 
-This review covers PR #111 and its new `public.staff_application_audited_mutation` RPC. No production data or schema was changed.
+This review covers PR #111 and its new `public.staff_application_audited_mutation` RPC. All production inspection was read-only. The recovered migration was committed to GitHub only; it was not applied to production.
 
 ## Verified production schema
 
@@ -20,32 +20,46 @@ Read-only inspection of the Job-Grid production project confirmed:
 
 Status changes lock the application row with `SELECT ... FOR UPDATE` before updating it. The audit details record both `previous_status` and the new `status`. Both mutation and audit insert remain inside the same PostgreSQL transaction.
 
-## Migration provenance investigation
+## Migration provenance: original DDL recovered
 
-The current `main` migration tree does not contain authoritative creation migrations for `public.staff_roles` or `public.audit_logs`.
-
-The read-only Supabase migration ledger for production project `tnrdovdhlwitjzecduxa` returned nine entries. The relevant record is:
+The production migration ledger for project `tnrdovdhlwitjzecduxa` contains nine records. The missing migration is recorded as:
 
 - Version: `20261016151919`
 - Name: `add_candidate_staff_access_audit`
 
-The ledger exposes the version and name only; it does not provide the original SQL body or checksum. Therefore this record is a useful recovery lead, not proof of the exact DDL or of which tables/functions/policies it created.
+The migration ledger's `supabase_migrations.schema_migrations` table includes a `statements` array. A read-only query retrieved the original recorded statement for this version. It creates:
 
-The original candidate-application PR #58 was inspected. Its complete changed-file list contains `20261016150000_add_private_candidate_applications.sql`; that migration creates only `candidate_applications` and `candidate_application_notes`. It does not create `staff_roles` or `audit_logs`. The staff Edge Function in the current `main` branch references both relations, but references are not schema provenance.
+- `public.staff_roles` with the six allowed role values, auth-user foreign keys, and composite primary key.
+- `public.audit_logs` with actor/action/entity/details fields and JSON-object validation.
+- The two original audit indexes.
+- RLS enablement on both tables.
+- Revocation of all table privileges from PUBLIC, anon and authenticated.
 
-GitHub commit searches for the exact terms `staff_roles` and `audit_logs` returned no matching commits in this repository. Branch-name searches surfaced the later audit-related branches, but did not reveal a source migration. The expected path `supabase/migrations/20261016151919_add_candidate_staff_access_audit.sql` was not found on `main` or the inspected staff/audit branches. These searches are supporting negative evidence only; they do not prove that no original DDL exists in unindexed refs, deleted branches, old artifacts, or external records.
+The exact recorded DDL has been restored to the PR branch as:
 
-## Test limitations and release gate
+`supabase/migrations/20261016151919_add_candidate_staff_access_audit.sql`
 
-The isolated PR test fixture creates synthetic versions of the prerequisite tables. The PostgreSQL 17 test proves the RPC's transaction rollback, successful writes and role checks against that fixture; it does not prove that a clean database can build the complete schema from checked-in migrations.
+The file retains the recorded DDL and adds only provenance comments. It has not been applied to production.
 
-Do not merge PR #111 or apply its migration to production until the authoritative prerequisite DDL is recovered and reconciled, or a separately reviewed canonical baseline is established. Do not reconstruct the missing DDL from production inspection alone.
+The original candidate-application PR #58 was also inspected. Its migration creates only `candidate_applications` and `candidate_application_notes`, confirming that the separately recorded migration above is the missing prerequisite.
+
+## Test and reconciliation gates
+
+The isolated PR test fixture currently creates synthetic prerequisite tables. The new restored migration should now be exercised as part of the real checked-in migration chain on a disposable PostgreSQL 17 database. The existing atomic RPC certification should also be retained.
+
+Before merge, verify:
+
+1. The full migration chain applies cleanly from an empty disposable PostgreSQL 17 database, including the recovered migration in timestamp order.
+2. The atomic candidate-audit certification still passes.
+3. The recovered DDL is consistent with the production migration ledger and the inspected production table definitions.
+4. No migration attempts to recreate or alter existing production tables as part of this recovery.
+
+Do not apply the recovered migration to production: those tables already exist there. Do not merge PR #111 until the updated migration-chain CI results and the remaining PR review gates are satisfactory.
 
 ## CI and safety
 
-- Latest verified Phase 0 CI run for code commit `c4596666832e106d2ab9af1749f318d2d5d37014`: all jobs passed, including application validation, isolated PostgreSQL certification, atomic candidate audit certification, migration validation, repository integrity, dependency scanning and secret scanning.
-- Phase 4C tooling validation and backup executor validation for the same code commit also passed.
-- The latest follow-up commit changes documentation only; no new CI run was returned for that commit at the time of this review.
-- Production inspection was read-only.
-- No production migration, Edge Function deployment, secret, Cloudflare setting or production deployment was changed.
+- Code commit `c4596666832e106d2ab9af1749f318d2d5d37014` passed Phase 0 CI, including application validation, isolated PostgreSQL certification, atomic candidate audit certification, migration validation, repository integrity, dependency scanning and secret scanning.
+- Phase 4C tooling validation and backup executor validation for that code commit also passed.
+- The recovered migration commit is `2be371dcf9f43405261773621903c5abf8a8584b`. No CI run was returned for that commit at the time of this review.
+- Production inspection was read-only. No production migration, Edge Function deployment, secret, Cloudflare setting or production deployment was changed.
 - PR #111 remains draft and unmerged.
