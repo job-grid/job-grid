@@ -109,6 +109,7 @@ $function$;
 CREATE OR REPLACE FUNCTION public.complete_candidate_application_submission(
   p_email text,
   p_idempotency_key uuid,
+  p_applicant_fee_payment_id uuid,
   p_job_id uuid,
   p_full_name text,
   p_phone text,
@@ -148,10 +149,10 @@ BEGIN
   END IF;
 
   INSERT INTO public.candidate_applications (
-    job_id, full_name, email, phone, country_code, city, preferred_destinations,
+    job_id, applicant_fee_payment_id, full_name, email, phone, country_code, city, preferred_destinations,
     experience_summary, skills, cv_storage_path, consent_at
   ) VALUES (
-    p_job_id, btrim(p_full_name), v_email, btrim(p_phone), upper(btrim(p_country_code)),
+    p_job_id, p_applicant_fee_payment_id, btrim(p_full_name), v_email, btrim(p_phone), upper(btrim(p_country_code)),
     nullif(btrim(coalesce(p_city, '')), ''), coalesce(p_preferred_destinations, '[]'::jsonb),
     btrim(p_experience_summary), btrim(p_skills), p_cv_storage_path, p_consent_at
   ) RETURNING id INTO v_application_id;
@@ -185,7 +186,7 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.reserve_candidate_application_submission(text, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.release_candidate_application_submission(text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reserve_candidate_application_submission(text, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) TO service_role;
