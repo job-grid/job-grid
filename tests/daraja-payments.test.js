@@ -14,6 +14,10 @@ test("applicant fee is fixed at KSh 3,500 in database and server", () => {
   assert.match(handler, /recentAttempts/);
   assert.match(handler, /p_amount_kes: 3500/);
   assert.doesNotMatch(handler, /body\.amount/);
+  assert.match(handler, /MPESA_ENVIRONMENT.*production/);
+  assert.match(handler, /https:\/\/api\.safaricom\.co\.ke/);
+  assert.doesNotMatch(handler, /sandbox\.safaricom\.co\.ke/);
+  assert.match(docs, /live Safaricom Daraja API only/);
 });
 
 test("payment ledger and entitlement tables deny browser roles", () => {
