@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { runAuditedMutation } from "../_shared/audited-mutation.mjs";
 
 const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
 const corsHeaders = {
@@ -53,31 +54,90 @@ Deno.serve(async (req) => {
 
   if (action === "cv") {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to access candidate CVs." });
-    const { data: application, error } = await admin.from("candidate_applications").select("cv_storage_path").eq("id", id).maybeSingle();
-    if (error || !application?.cv_storage_path) return json(404, { error: "Candidate CV not found." });
-    const { data, error: signError } = await admin.storage.from("candidate-cvs").createSignedUrl(application.cv_storage_path, 60);
-    if (signError || !data?.signedUrl) return json(503, { error: "Could not create a secure CV link." });
-    const { error: auditError } = await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_cv_accessed", entity_type: "candidate_application", entity_id: id, details: { expires_in_seconds: 60 } });
-    if (auditError) return json(503, { error: "Secure CV access could not be audited. Please try again." });
-    return json(200, { url: data.signedUrl });
+    try {
+      const { data: application, error } = await admin.from("candidate_applications").select("cv_storage_path").eq("id", id).maybeSingle();
+      if (error || !application?.cv_storage_path) return json(404, { error: "Candidate CV not found." });
+      const { data, error: signError } = await admin.storage.from("candidate-cvs").createSignedUrl(application.cv_storage_path, 60);
+      if (signError || !data?.signedUrl) return json(503, { error: "Could not create a secure CV link." });
+      const { error: auditError } = await admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_cv_accessed",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: { expires_in_seconds: 60 },
+      });
+      if (auditError) return json(503, { error: "Secure CV access could not be audited. Please try again." });
+      return json(200, { url: data.signedUrl });
+    } catch {
+      return json(503, { error: "Secure CV access could not be completed and audited. Please try again." });
+    }
   }
 
   const validStatuses = ["submitted", "under_review", "shortlisted", "matched", "referred", "interview", "placed", "rejected", "withdrawn"];
   if (action === "status") {
     const status = typeof body.status === "string" ? body.status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
-    const { error } = await admin.from("candidate_applications").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
-    if (error) return json(503, { error: "Could not update application status." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_application_status_changed", entity_type: "candidate_application", entity_id: id, details: { status } });
+    const result = await runAuditedMutation({
+      mutate: async () => {
+        const { data, error } = await admin.from("candidate_applications")
+          .update({ status, updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .select("id")
+          .maybeSingle();
+        return {
+          error: error ?? (!data ? new Error("Application not found.") : null),
+        };
+      },
+      writeAudit: () => admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_application_status_changed",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: { status },
+      }),
+    });
+    if (result.stage === "mutation_failed") {
+      return json(503, { error: "Could not update application status." });
+    }
+    if (result.stage === "audit_failed") {
+      // The status update has already succeeded; it was not rolled back.
+      return json(503, {
+        error: "Application status was updated, but its audit record failed. Do not retry; contact an administrator.",
+      });
+    }
     return json(200, { ok: true });
   }
   if (action === "note") {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to add internal notes." });
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
-    const { error } = await admin.from("candidate_application_notes").insert({ application_id: id, author_id: userId, note });
-    if (error) return json(503, { error: "Could not save internal note." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_internal_note_added", entity_type: "candidate_application", entity_id: id, details: {} });
+    const result = await runAuditedMutation({
+      mutate: async () => {
+        const { data, error } = await admin.from("candidate_application_notes")
+          .insert({ application_id: id, author_id: userId, note })
+          .select("id")
+          .maybeSingle();
+        return {
+          error: error ?? (!data ? new Error("Application note was not created.") : null),
+        };
+      },
+      writeAudit: () => admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_internal_note_added",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: {},
+      }),
+    });
+    if (result.stage === "mutation_failed") {
+      return json(503, { error: "Could not save internal note." });
+    }
+    if (result.stage === "audit_failed") {
+      // The note has already been saved; it was not rolled back.
+      return json(503, {
+        error: "Internal note was saved, but its audit record failed. Do not retry; contact an administrator.",
+      });
+    }
     return json(200, { ok: true });
   }
   return json(422, { error: "Unsupported action." });

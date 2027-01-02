@@ -2,7 +2,7 @@ name: Phase 0 CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/staff-application-audit-failures]
   push:
     branches: [main]
   workflow_dispatch:
@@ -170,7 +170,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check 'psycopg[binary]==3.2.3'
+          python -m pip install --disable-pip-version-check 'psycopg[binary]==3.2.10'
           PYTHONPATH=scripts/phase4c python - <<'PY'
           import json
           import psycopg
