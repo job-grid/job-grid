@@ -96,7 +96,7 @@ Deno.serve(async (request) => {
     const body = await request.json();
     const db = admin();
 
-    if (body.action === "callback") {
+    if (body?.Body?.stkCallback) {
       const callback = body?.Body?.stkCallback;
       if (!callback || typeof callback.CheckoutRequestID !== "string") {
         return json(400, { error: "Invalid Daraja callback." });
