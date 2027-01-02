@@ -246,17 +246,24 @@ Deno.serve(async (request) => {
       return json(429, { error: "Too many M-Pesa payment prompts were requested for this number. Wait before trying again." });
     }
 
+    // Complete all local configuration checks and OAuth before reserving an open payment.
+    // These failures are known to occur before an STK request can reach Daraja, so they
+    // must not leave an initiated ledger row that blocks the applicant from retrying.
+    const token = await accessToken();
+    const shortcode = required("MPESA_SHORTCODE");
+    const passkey = required("MPESA_PASSKEY");
+    const callbackUrl = required("MPESA_CALLBACK_URL");
+    const time = timestamp();
+    const password = btoa(`${shortcode}${passkey}${time}`);
+
     const { data: payment, error: insertError } = await db.from("applicant_fee_payments")
       .insert({ idempotency_key: idempotencyKey, normalized_email: email, phone_e164: phone, amount_kes: 3500 })
       .select("id").single();
     if (insertError || !payment) throw new Error("Could not create a secure payment request.");
 
-    const token = await accessToken();
-    const shortcode = required("MPESA_SHORTCODE");
-    const passkey = required("MPESA_PASSKEY");
-    const time = timestamp();
-    const password = btoa(`${shortcode}${passkey}${time}`);
-    const callbackUrl = required("MPESA_CALLBACK_URL");
+    // Once this outbound request begins, a transport failure is ambiguous: Daraja may
+    // have created the prompt. Leave the row initiated and block duplicate prompts until
+    // reconciliation; never mark an uncertain request failed or automatically resend it.
     const response = await fetch(`${baseUrl()}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
