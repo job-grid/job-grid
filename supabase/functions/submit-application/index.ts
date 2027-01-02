@@ -9,6 +9,12 @@ const corsHeaders = {
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const clean = (value: FormDataEntryValue | null, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+function normalizePhone(value: string): string {
+  let phone = value.replace(/[\\s()-]/g, "");
+  if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
+  if (phone.startsWith("254")) phone = "+" + phone;
+  return phone;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -75,6 +81,18 @@ Deno.serve(async (req) => {
   }
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const phoneE164 = normalizePhone(phone);
+  if (!/^\\+254[17][0-9]{8}$/.test(phoneE164)) {
+    return json(422, { error: "Enter the same Kenyan M-Pesa phone number used to pay the applicant fee." });
+  }
+  const { data: entitlement, error: entitlementError } = await db.from("applicant_fee_entitlements")
+    .select("payment_id,phone_e164")
+    .eq("normalized_email", email)
+    .maybeSingle();
+  if (entitlementError) return json(503, { error: "Applicant fee status could not be checked. Please try again." });
+  if (!entitlement || entitlement.phone_e164 !== phoneE164) {
+    return json(402, { error: "Pay the one-time KSh 3,500 Job-Grid applicant fee before submitting your application." });
+  }
   const { count: recentCount, error: rateError } = await db.from("candidate_applications")
     .select("id", { count: "exact", head: true })
     .eq("email", email)
@@ -117,6 +135,7 @@ Deno.serve(async (req) => {
 
   const { error: insertError } = await db.from("candidate_applications").insert({
     job_id: jobId || null,
+    applicant_fee_payment_id: entitlement.payment_id,
     full_name: fullName,
     email,
     phone,
