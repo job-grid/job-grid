@@ -48,6 +48,11 @@ echo "PASS: baseline snapshot captured (25 categories, 249 country options, 0 jo
 echo "== Apply the proposed PR #45 migration in isolation =="
 psqlx -q -f supabase/migrations/20261014190000_add_verified_international_job_workflow.sql
 
+# Apply candidate application and fee migrations on the isolated certification database.
+psqlx -q -f supabase/migrations/20261016150000_add_private_candidate_applications.sql
+psqlx -q -f supabase/migrations/20270102143000_applicant_fee_daraja_ledger.sql
+psqlx -q -f tests/applicant-fee-daraja-certification.sql
+
 after="$(psql -XAtq -F '|' -v ON_ERROR_STOP=1 -c "
 SELECT
   (SELECT count(*) FROM public.job_categories),
