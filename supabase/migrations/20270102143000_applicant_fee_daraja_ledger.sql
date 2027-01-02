@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS public.applicant_fee_payments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   idempotency_key uuid NOT NULL UNIQUE,
   normalized_email text NOT NULL CHECK (normalized_email = lower(btrim(normalized_email))),
-  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+]254[17][0-9]{8}),
+  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+]254[17][0-9]{8}$'),
   amount_kes integer NOT NULL DEFAULT 3500 CHECK (amount_kes = 3500),
   currency text NOT NULL DEFAULT 'KES' CHECK (currency = 'KES'),
   provider text NOT NULL DEFAULT 'mpesa_daraja' CHECK (provider = 'mpesa_daraja'),
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.applicant_fee_entitlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   normalized_email text NOT NULL UNIQUE
     CHECK (normalized_email = lower(btrim(normalized_email))),
-  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^\\+254[17][0-9]{8}$'),
+  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+]254[17][0-9]{8}$'),
   payment_id uuid NOT NULL UNIQUE REFERENCES public.applicant_fee_payments(id) ON DELETE RESTRICT,
   amount_kes integer NOT NULL DEFAULT 3500 CHECK (amount_kes = 3500),
   granted_at timestamptz NOT NULL DEFAULT now()
@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS public.applicant_fee_entitlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   normalized_email text NOT NULL UNIQUE
     CHECK (normalized_email = lower(btrim(normalized_email))),
-  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+]254[17][0-9]{8}),
+  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+]254[17][0-9]{8}$'),
   payment_id uuid NOT NULL UNIQUE REFERENCES public.applicant_fee_payments(id) ON DELETE RESTRICT,
   amount_kes integer NOT NULL DEFAULT 3500 CHECK (amount_kes = 3500),
   granted_at timestamptz NOT NULL DEFAULT now()
