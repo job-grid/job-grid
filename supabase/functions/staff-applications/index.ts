@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { runAuditedMutation } from "../_shared/audited-mutation.mjs";
 
 const allowedOrigin = Deno.env.get("SITE_ORIGIN") ?? "https://jobs-grid.co.ke";
 const corsHeaders = {
@@ -66,18 +67,22 @@ Deno.serve(async (req) => {
   if (action === "status") {
     const status = typeof body.status === "string" ? body.status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
-    const { error } = await admin.from("candidate_applications").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
-    if (error) return json(503, { error: "Could not update application status." });
-    const { error: auditError } = await admin.from("audit_logs").insert({
-      actor_id: userId,
-      action: "candidate_application_status_changed",
-      entity_type: "candidate_application",
-      entity_id: id,
-      details: { status },
+    const result = await runAuditedMutation({
+      mutate: () => admin.from("candidate_applications")
+        .update({ status, updated_at: new Date().toISOString() }).eq("id", id),
+      writeAudit: () => admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_application_status_changed",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: { status },
+      }),
     });
-    if (auditError) {
-      // The status update has already succeeded. Do not imply it was rolled back
-      // or encourage a retry that could repeat a staff action.
+    if (result.stage === "mutation_failed") {
+      return json(503, { error: "Could not update application status." });
+    }
+    if (result.stage === "audit_failed") {
+      // The status update has already succeeded; it was not rolled back.
       return json(503, {
         error: "Application status was updated, but its audit record failed. Do not retry; contact an administrator.",
       });
@@ -88,18 +93,22 @@ Deno.serve(async (req) => {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to add internal notes." });
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
-    const { error } = await admin.from("candidate_application_notes").insert({ application_id: id, author_id: userId, note });
-    if (error) return json(503, { error: "Could not save internal note." });
-    const { error: auditError } = await admin.from("audit_logs").insert({
-      actor_id: userId,
-      action: "candidate_internal_note_added",
-      entity_type: "candidate_application",
-      entity_id: id,
-      details: {},
+    const result = await runAuditedMutation({
+      mutate: () => admin.from("candidate_application_notes")
+        .insert({ application_id: id, author_id: userId, note }),
+      writeAudit: () => admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_internal_note_added",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: {},
+      }),
     });
-    if (auditError) {
-      // The note has already been saved. Report the audit failure without
-      // suggesting that the note was rolled back or should be submitted again.
+    if (result.stage === "mutation_failed") {
+      return json(503, { error: "Could not save internal note." });
+    }
+    if (result.stage === "audit_failed") {
+      // The note has already been saved; it was not rolled back.
       return json(503, {
         error: "Internal note was saved, but its audit record failed. Do not retry; contact an administrator.",
       });
