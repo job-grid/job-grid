@@ -48,6 +48,49 @@ echo "PASS: baseline snapshot captured (25 categories, 249 country options, 0 jo
 echo "== Apply the proposed PR #45 migration in isolation =="
 psqlx -q -f supabase/migrations/20261014190000_add_verified_international_job_workflow.sql
 
+echo "== Apply candidate application migration in timestamp order =="
+psqlx -q -f supabase/migrations/20261016150000_add_private_candidate_applications.sql
+
+echo "== Apply transactional candidate submission guard in isolation =="
+psqlx -q -f supabase/migrations/20270102130000_transactional_candidate_submission_guard.sql
+psqlx -q -f tests/candidate-submission-guard-certification.sql
+
+echo "== Verify private candidate, staff-role and audit schema prerequisites =="
+psqlx -X -v ON_ERROR_STOP=1 -c "
+DO \$cert\$
+DECLARE
+  relation_name text;
+  relation_oid oid;
+BEGIN
+  FOREACH relation_name IN ARRAY ARRAY[
+    'public.candidate_applications',
+    'public.candidate_application_notes',
+    'public.staff_roles',
+    'public.audit_logs'
+  ] LOOP
+    relation_oid := to_regclass(relation_name);
+    IF relation_oid IS NULL THEN
+      RAISE EXCEPTION 'Required relation % was not created by the migration chain', relation_name;
+    END IF;
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = relation_oid) THEN
+      RAISE EXCEPTION 'RLS is not enabled on %', relation_name;
+    END IF;
+    IF has_table_privilege('anon', relation_oid, 'SELECT')
+       OR has_table_privilege('authenticated', relation_oid, 'SELECT') THEN
+      RAISE EXCEPTION 'Public role unexpectedly has SELECT on %', relation_name;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'candidate-cvs' AND public = false AND file_size_limit = 5242880
+  ) THEN
+    RAISE EXCEPTION 'Private candidate CV bucket was not configured as expected';
+  END IF;
+END;
+\$cert\$;
+"
+echo "PASS: candidate tables, staff/audit tables, RLS, public grants and private CV bucket are correct"
+
 after="$(psql -XAtq -F '|' -v ON_ERROR_STOP=1 -c "
 SELECT
   (SELECT count(*) FROM public.job_categories),

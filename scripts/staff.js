@@ -16,6 +16,10 @@ const workspace = document.querySelector("#staff-workspace");
 const list = document.querySelector("#staff-applications");
 const summary = document.querySelector("#staff-summary");
 const signOut = document.querySelector("#staff-sign-out");
+const loadMore = document.querySelector("#staff-load-more");
+let nextCursor = null;
+let loadedCount = 0;
+let loadingMore = false;
 let session = null;
 let requestGeneration = 0;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -27,12 +31,16 @@ function showSignedOut(message = "") {
   loginPanel.hidden = false;
   list.replaceChildren();
   summary.textContent = "";
+  nextCursor = null;
+  loadedCount = 0;
+  if (loadMore) loadMore.hidden = true;
   if (message) loginStatus.textContent = message;
 }
 
-async function staffCall(method = "GET", body = null) {
+async function staffCall(method = "GET", body = null, cursor = null) {
   if (!session?.access_token) throw new Error("Your session has expired. Please sign in again.");
-  const response = await fetch(SUPABASE_URL + "/functions/v1/staff-applications", {
+  const endpoint = SUPABASE_URL + "/functions/v1/staff-applications" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "");
+  const response = await fetch(endpoint, {
     method,
     headers: {
       apikey: SUPABASE_PUBLISHABLE_KEY,
@@ -50,15 +58,18 @@ async function staffCall(method = "GET", body = null) {
   return result;
 }
 
-async function loadApplications() {
+async function loadApplications({ cursor = null, append = false } = {}) {
   const generation = ++requestGeneration;
-  list.innerHTML = '<p class="vacancy-empty">Loading private applications…</p>';
+  if (!append) list.innerHTML = '<p class="vacancy-empty">Loading private applications…</p>';
+  else if (loadMore) { loadMore.disabled = true; loadMore.textContent = "Loading…"; }
   try {
-    const data = await staffCall();
+    const data = await staffCall("GET", null, cursor);
     if (generation !== requestGeneration || !session) return;
     const apps = data.applications || [];
-    summary.textContent = apps.length + " recent candidate applications. Access is logged; keep these records confidential.";
-    list.innerHTML = apps.length ? apps.map(app => `<article class="vacancy-card" data-application="${esc(app.id)}">
+    loadedCount = append ? loadedCount + apps.length : apps.length;
+    nextCursor = data.next_cursor || null;
+    summary.textContent = loadedCount + " candidate applications loaded. Access is logged; keep these records confidential.";
+    const markup = apps.length ? apps.map(app => `<article class="vacancy-card" data-application="${esc(app.id)}" data-status="${esc(app.status)}">
       <div class="vacancy-meta"><span class="vacancy-tag">${esc(app.status.replaceAll("_"," "))}</span><span class="vacancy-tag">Country: ${esc(app.country_code)}</span></div>
       <h2>${esc(app.full_name)}</h2><p class="vacancy-employer">${esc(app.email)} · ${esc(app.phone)}</p>
       <p><strong>Location:</strong> ${esc([app.city,app.country_code].filter(Boolean).join(", "))}</p>
@@ -72,8 +83,13 @@ async function loadApplications() {
       <div class="filter-field"><label>Status</label><select class="application-status">${statuses.map(s=>`<option value="${s}" ${s===app.status?"selected":""}>${s.replaceAll("_"," ")}</option>`).join("")}</select></div>
       <div class="filter-actions"><button class="button button-secondary cv-button" type="button">Open CV (secure 60-second link)</button><button class="button button-primary save-status" type="button">Save status</button></div>
       <div class="filter-field"><label>Confidential internal note (reviewers only)</label><textarea class="application-note" rows="3" maxlength="5000" placeholder="Record relevant matching or follow-up notes."></textarea></div><button class="button button-secondary save-note" type="button">Add internal note</button><p class="application-feedback" role="status" aria-live="polite"></p>
-    </article>`).join("") : '<p class="vacancy-empty">No candidate applications have been received yet.</p>';
-    for (const card of list.querySelectorAll("[data-application]")) {
+    </article>`).join("") : (append ? "" : '<p class="vacancy-empty">No candidate applications have been received yet.</p>');
+    if (append) list.insertAdjacentHTML("beforeend", markup);
+    else list.innerHTML = markup;
+    if (loadMore) { loadMore.hidden = !nextCursor; loadMore.disabled = false; loadMore.textContent = "Load more applications"; }
+    for (const app of apps) {
+      const card = Array.from(list.querySelectorAll("[data-application]")).find(item => item.dataset.application === app.id);
+      if (!card) continue;
       const id = card.dataset.application;
       const feedback = card.querySelector(".application-feedback");
       card.querySelector(".cv-button").addEventListener("click", async () => {
@@ -85,8 +101,16 @@ async function loadApplications() {
         } catch (e) { feedback.textContent = e.message; }
       });
       card.querySelector(".save-status").addEventListener("click", async () => {
-        try { await staffCall("POST", {action:"status",id,status:card.querySelector(".application-status").value}); feedback.textContent="Status updated."; }
-        catch (e) { feedback.textContent=e.message; }
+        const expectedStatus = card.dataset.status;
+        const nextStatus = card.querySelector(".application-status").value;
+        try {
+          await staffCall("POST", {action:"status",id,status:nextStatus,expected_status:expectedStatus});
+          card.dataset.status = nextStatus;
+          feedback.textContent = "Status updated.";
+        } catch (e) {
+          feedback.textContent = e.message;
+          if (e.message.includes("updated by another staff member")) await loadApplications();
+        }
       });
       card.querySelector(".save-note").addEventListener("click", async () => {
         const note=card.querySelector(".application-note").value.trim();
@@ -97,8 +121,11 @@ async function loadApplications() {
     }
   } catch (e) {
     if (generation !== requestGeneration) return;
-    list.innerHTML = '<p class="vacancy-empty">'+esc(e.message)+'</p>';
-    summary.textContent = "Recruitment access is unavailable.";
+    if (!append) list.innerHTML = '<p class="vacancy-empty">'+esc(e.message)+'</p>';
+    summary.textContent = append ? "Could not load the next page. Please retry." : "Recruitment access is unavailable.";
+  } finally {
+    loadingMore = false;
+    if (loadMore && !loadMore.hidden) { loadMore.disabled = false; loadMore.textContent = "Load more applications"; }
   }
 }
 
@@ -118,6 +145,12 @@ async function activateSession(nextSession) {
     showSignedOut(error.message);
   }
 }
+
+if (loadMore) loadMore.addEventListener("click", async () => {
+  if (!nextCursor || loadingMore) return;
+  loadingMore = true;
+  await loadApplications({ cursor: nextCursor, append: true });
+});
 
 loginForm.addEventListener("submit", async event => {
   event.preventDefault();
