@@ -9,6 +9,7 @@ const corsHeaders = {
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const clean = (value: FormDataEntryValue | null, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+function normalizePhone(value: string): string { let phone = value.replace(/[\\s()-]/g, ""); if (phone.startsWith("0")) phone = "+254" + phone.slice(1); if (phone.startsWith("254")) phone = "+" + phone; return phone; }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -35,6 +36,8 @@ Deno.serve(async (req) => {
   const experience = clean(form.get("experience_summary"), 6000);
   const skills = clean(form.get("skills"), 3000);
   const jobId = clean(form.get("job_id"), 80);
+  const idempotencyKey = clean(form.get("idempotency_key"), 36);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) return json(422, { error: "Refresh the application form and try again." });
   const idempotencyKey = clean(form.get("idempotency_key"), 36);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) return json(422, { error: "Refresh the application form and try again." });
   let preferredDestinations: Array<{ country_code: string; city: string }> = [];
@@ -77,6 +80,13 @@ Deno.serve(async (req) => {
   }
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const phoneE164 = normalizePhone(phone);
+  if (!/^\\+254[17][0-9]{8}$/.test(phoneE164)) return json(422, { error: "Enter the same Kenyan M-Pesa phone number used to pay the applicant fee." });
+  const { data: entitlement, error: entitlementError } = await db.from("applicant_fee_entitlements")
+    .select("payment_id,phone_e164").eq("normalized_email", email).maybeSingle();
+  if (entitlementError) return json(503, { error: "Applicant fee status could not be checked. Please try again." });
+  if (!entitlement || entitlement.phone_e164 !== phoneE164) return json(402, { error: "Pay the one-time KSh 3,500 Job-Grid applicant fee before submitting your application." });
+
   const { data: country, error: countryError } = await db.from("country_options").select("code").eq("code", countryCode).maybeSingle();
   if (countryError || !country) return json(422, { error: "Select a valid country." });
   if (preferredDestinations.length) {
@@ -126,6 +136,7 @@ Deno.serve(async (req) => {
   const { data: completion, error: completionError } = await db.rpc("complete_candidate_application_submission", {
     p_email: email,
     p_idempotency_key: idempotencyKey,
+    p_applicant_fee_payment_id: entitlement.payment_id,
     p_job_id: jobId || null,
     p_full_name: fullName,
     p_phone: phone,
