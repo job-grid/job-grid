@@ -58,7 +58,7 @@ SELECT set_config('test.fail_audit_action', '', false);
 SELECT public.staff_application_audited_mutation(
   '11111111-1111-4111-8111-111111111111',
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'status', 'shortlisted', NULL
+  'status', 'shortlisted', NULL, 'submitted'
 );
 DO $$
 BEGIN
