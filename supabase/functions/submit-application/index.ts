@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const phoneE164 = normalizePhone(phone);
-  if (!/^\\+254[17][0-9]{8}$/.test(phoneE164)) return json(422, { error: "Enter the same Kenyan M-Pesa phone number used to pay the applicant fee." });
+  if (!/^\+254[17][0-9]{8}$/.test(phoneE164)) {
   const { data: entitlement, error: entitlementError } = await db.from("applicant_fee_entitlements")
     .select("payment_id,phone_e164").eq("normalized_email", email).maybeSingle();
   if (entitlementError) return json(503, { error: "Applicant fee status could not be checked. Please try again." });
