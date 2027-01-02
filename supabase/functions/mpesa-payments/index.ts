@@ -135,9 +135,21 @@ Deno.serve(async (request) => {
         return json(200, { ResultCode: 0, ResultDesc: "Callback received." });
       }
 
+      // Store callback receipt as a candidate reference, not proof of payment.
+      await db.from("applicant_fee_payments").update({
+        mpesa_receipt_number: receipt,
+        status: "callback_received",
+        updated_at: new Date().toISOString(),
+      }).eq("id", payment.id);
+
       // A callback is not treated as proof by itself. Confirm the checkout with Daraja STK Query.
-      const token = await accessToken();
-      const verified = await queryStkStatus(token, payment.checkout_request_id);
+      let verified: any;
+      try {
+        const token = await accessToken();
+        verified = await queryStkStatus(token, payment.checkout_request_id);
+      } catch {
+        return json(200, { ResultCode: 0, ResultDesc: "Payment verification is pending." });
+      }
       if (String(verified.ResultCode) !== "0") {
         return json(200, { ResultCode: 0, ResultDesc: "Payment verification is pending." });
       }
@@ -171,8 +183,33 @@ Deno.serve(async (request) => {
     }
     if (body.action === "status") {
       const { data: latest } = await db.from("applicant_fee_payments")
-        .select("status").eq("normalized_email", email).eq("phone_e164", phone)
+        .select("id,status,checkout_request_id,mpesa_receipt_number")
+        .eq("normalized_email", email).eq("phone_e164", phone)
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
+
+      // Retry server-side verification when the callback arrived before Daraja's query endpoint was ready.
+      if (latest?.status === "callback_received" && latest.checkout_request_id && latest.mpesa_receipt_number) {
+        try {
+          const token = await accessToken();
+          const verified = await queryStkStatus(token, latest.checkout_request_id);
+          if (String(verified.ResultCode) === "0") {
+            await db.rpc("settle_applicant_fee_payment", {
+              p_payment_id: latest.id,
+              p_checkout_request_id: latest.checkout_request_id,
+              p_mpesa_receipt_number: latest.mpesa_receipt_number,
+              p_normalized_email: email,
+              p_phone_e164: phone,
+              p_amount_kes: 3500,
+            });
+          }
+        } catch {
+          // Keep the payment pending; never infer success from a browser callback or timeout.
+        }
+      }
+
+      const { data: refreshed } = await db.from("applicant_fee_entitlements")
+        .select("id").eq("normalized_email", email).eq("phone_e164", phone).maybeSingle();
+      if (refreshed) return json(200, { ok: true, fee_paid: true, message: "Your Job-Grid applicant fee is already paid." });
       return json(200, { ok: true, fee_paid: false, status: latest?.status || "unpaid" });
     }
 
