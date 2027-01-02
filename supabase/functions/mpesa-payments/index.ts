@@ -1,0 +1,224 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": Deno.env.get("PAYMENT_ALLOWED_ORIGIN") || "https://jobs-grid.co.ke",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+};
+
+const json = (status: number, body: Record<string, unknown>) =>
+  new Response(JSON.stringify(body), { status, headers: corsHeaders });
+
+const required = (name: string) => {
+  const value = Deno.env.get(name)?.trim();
+  if (!value) throw new Error(`Missing required configuration: ${name}`);
+  return value;
+};
+
+function normalizeEmail(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Enter a valid email address.");
+  const email = value.trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Enter a valid email address.");
+  }
+  return email;
+}
+
+function normalizePhone(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Enter a valid Kenyan M-Pesa phone number.");
+  let phone = value.replace(/[\s()-]/g, "");
+  if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
+  if (phone.startsWith("254")) phone = "+" + phone;
+  if (!/^\+254[17][0-9]{8}$/.test(phone)) {
+    throw new Error("Enter a valid Kenyan mobile number, for example 07XXXXXXXX.");
+  }
+  return phone;
+}
+
+const baseUrl = () => Deno.env.get("MPESA_ENVIRONMENT") === "production"
+  ? "https://api.safaricom.co.ke"
+  : "https://sandbox.safaricom.co.ke";
+
+async function accessToken(): Promise<string> {
+  const key = required("MPESA_CONSUMER_KEY");
+  const secret = required("MPESA_CONSUMER_SECRET");
+  const credentials = btoa(`${key}:${secret}`);
+  const response = await fetch(`${baseUrl()}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${credentials}` },
+  });
+  const result = await response.json();
+  if (!response.ok || typeof result.access_token !== "string") {
+    throw new Error("Daraja authentication failed.");
+  }
+  return result.access_token;
+}
+
+function timestamp(): string {
+  const d = new Date();
+  return d.getUTCFullYear().toString()
+    + String(d.getUTCMonth() + 1).padStart(2, "0")
+    + String(d.getUTCDate()).padStart(2, "0")
+    + String(d.getUTCHours()).padStart(2, "0")
+    + String(d.getUTCMinutes()).padStart(2, "0")
+    + String(d.getUTCSeconds()).padStart(2, "0");
+}
+
+async function queryStkStatus(token: string, checkoutRequestId: string) {
+  const shortcode = required("MPESA_SHORTCODE");
+  const passkey = required("MPESA_PASSKEY");
+  const time = timestamp();
+  const password = btoa(`${shortcode}${passkey}${time}`);
+  const response = await fetch(`${baseUrl()}/mpesa/stkpushquery/v1/query`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      BusinessShortCode: shortcode,
+      Password: password,
+      Timestamp: time,
+      CheckoutRequestID: checkoutRequestId,
+    }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error("Daraja payment verification is temporarily unavailable.");
+  return result;
+}
+
+const admin = () => createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json(405, { error: "Method not allowed." });
+
+  try {
+    const body = await request.json();
+    const db = admin();
+
+    if (body.action === "callback") {
+      const callback = body?.Body?.stkCallback;
+      if (!callback || typeof callback.CheckoutRequestID !== "string") {
+        return json(400, { error: "Invalid Daraja callback." });
+      }
+
+      const { data: payment, error } = await db.from("applicant_fee_payments")
+        .select("id,normalized_email,phone_e164,amount_kes,status,checkout_request_id")
+        .eq("checkout_request_id", callback.CheckoutRequestID)
+        .maybeSingle();
+      if (error || !payment) return json(200, { ResultCode: 0, ResultDesc: "Callback received." });
+
+      const resultCode = String(callback.ResultCode);
+      await db.from("applicant_fee_payments").update({
+        status: resultCode === "0" ? "callback_received" : "failed",
+        result_code: resultCode,
+        result_description: String(callback.ResultDesc || "").slice(0, 500),
+        callback_received_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", payment.id).eq("status", "initiated");
+
+      if (resultCode !== "0") return json(200, { ResultCode: 0, ResultDesc: "Callback received." });
+
+      const metadata = callback.CallbackMetadata?.Item || [];
+      const amount = metadata.find((item: any) => item.Name === "Amount")?.Value;
+      const receipt = metadata.find((item: any) => item.Name === "MpesaReceiptNumber")?.Value;
+      const phone = metadata.find((item: any) => item.Name === "PhoneNumber")?.Value;
+      const expectedPhone = Number(payment.phone_e164.replace("+", ""));
+      if (Number(amount) !== 3500 || String(phone) !== String(expectedPhone) || typeof receipt !== "string") {
+        await db.from("applicant_fee_payments").update({
+          status: "failed", result_description: "Callback metadata did not match the payment intent.",
+          updated_at: new Date().toISOString(),
+        }).eq("id", payment.id);
+        return json(200, { ResultCode: 0, ResultDesc: "Callback received." });
+      }
+
+      // A callback is not treated as proof by itself. Confirm the checkout with Daraja STK Query.
+      const token = await accessToken();
+      const verified = await queryStkStatus(token, payment.checkout_request_id);
+      if (String(verified.ResultCode) !== "0") {
+        return json(200, { ResultCode: 0, ResultDesc: "Payment verification is pending." });
+      }
+
+      const { error: settleError } = await db.rpc("settle_applicant_fee_payment", {
+        p_payment_id: payment.id,
+        p_checkout_request_id: payment.checkout_request_id,
+        p_mpesa_receipt_number: receipt,
+        p_normalized_email: payment.normalized_email,
+        p_phone_e164: payment.phone_e164,
+        p_amount_kes: 3500,
+      });
+      if (settleError) return json(200, { ResultCode: 0, ResultDesc: "Payment verification is pending." });
+      return json(200, { ResultCode: 0, ResultDesc: "Payment verified." });
+    }
+
+    if (body.action !== "initiate") return json(400, { error: "Unsupported payment action." });
+    const email = normalizeEmail(body.email);
+    const phone = normalizePhone(body.phone);
+    const idempotencyKey = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      return json(422, { error: "Invalid payment request. Refresh and try again." });
+    }
+
+    const { data: entitlement, error: entitlementError } = await db.from("applicant_fee_entitlements")
+      .select("id,granted_at").eq("normalized_email", email).maybeSingle();
+    if (entitlementError) throw new Error("Payment status could not be checked.");
+    if (entitlement) return json(200, { ok: true, fee_paid: true, message: "Your Job-Grid applicant fee is already paid." });
+
+    const { data: existing } = await db.from("applicant_fee_payments")
+      .select("id,status,checkout_request_id").eq("idempotency_key", idempotencyKey).maybeSingle();
+    if (existing?.checkout_request_id) {
+      return json(200, { ok: true, status: existing.status, checkout_request_id: existing.checkout_request_id });
+    }
+
+    const { data: payment, error: insertError } = await db.from("applicant_fee_payments")
+      .insert({ idempotency_key: idempotencyKey, normalized_email: email, phone_e164: phone, amount_kes: 3500 })
+      .select("id").single();
+    if (insertError || !payment) throw new Error("Could not create a secure payment request.");
+
+    const token = await accessToken();
+    const shortcode = required("MPESA_SHORTCODE");
+    const passkey = required("MPESA_PASSKEY");
+    const time = timestamp();
+    const password = btoa(`${shortcode}${passkey}${time}`);
+    const callbackUrl = required("MPESA_CALLBACK_URL");
+    const response = await fetch(`${baseUrl()}/mpesa/stkpush/v1/processrequest`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        BusinessShortCode: shortcode,
+        Password: password,
+        Timestamp: time,
+        TransactionType: Deno.env.get("MPESA_TRANSACTION_TYPE") || "CustomerPayBillOnline",
+        Amount: 3500,
+        PartyA: Number(phone.replace("+", "")),
+        PartyB: shortcode,
+        PhoneNumber: Number(phone.replace("+", "")),
+        CallBackURL: callbackUrl,
+        AccountReference: "JOBGRID-FEE",
+        TransactionDesc: "Job-Grid applicant registration fee",
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok || result.ResponseCode !== "0" || typeof result.CheckoutRequestID !== "string") {
+      await db.from("applicant_fee_payments").update({
+        status: "failed", result_description: "Daraja could not initiate the payment.", updated_at: new Date().toISOString(),
+      }).eq("id", payment.id);
+      throw new Error("M-Pesa could not start the payment. Please try again.");
+    }
+
+    const { error: updateError } = await db.from("applicant_fee_payments").update({
+      merchant_request_id: result.MerchantRequestID,
+      checkout_request_id: result.CheckoutRequestID,
+      updated_at: new Date().toISOString(),
+    }).eq("id", payment.id);
+    if (updateError) throw new Error("Payment request was started but could not be saved. Contact support before retrying.");
+
+    return json(200, {
+      ok: true, fee_paid: false, status: "initiated",
+      checkout_request_id: result.CheckoutRequestID,
+      customer_message: result.CustomerMessage || "Check your phone and enter your M-Pesa PIN to pay KSh 3,500.",
+    });
+  } catch (error) {
+    return json(400, { error: error instanceof Error ? error.message : "Payment request could not be processed." });
+  }
+});
