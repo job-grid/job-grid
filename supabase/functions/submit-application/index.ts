@@ -35,6 +35,8 @@ Deno.serve(async (req) => {
   const experience = clean(form.get("experience_summary"), 6000);
   const skills = clean(form.get("skills"), 3000);
   const jobId = clean(form.get("job_id"), 80);
+  const idempotencyKey = clean(form.get("idempotency_key"), 36);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) return json(422, { error: "Refresh the application form and try again." });
   let preferredDestinations: Array<{ country_code: string; city: string }> = [];
   try {
     const parsed = JSON.parse(rawDestinations || "[]");
@@ -75,13 +77,6 @@ Deno.serve(async (req) => {
   }
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { count: recentCount, error: rateError } = await db.from("candidate_applications")
-    .select("id", { count: "exact", head: true })
-    .eq("email", email)
-    .gte("submitted_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
-  if (rateError) return json(503, { error: "Application service is temporarily unavailable." });
-  if ((recentCount ?? 0) >= 3) return json(429, { error: "We have received several applications from this email recently. Please wait before submitting again." });
-
   const { data: country, error: countryError } = await db.from("country_options").select("code").eq("code", countryCode).maybeSingle();
   if (countryError || !country) return json(422, { error: "Select a valid country." });
   if (preferredDestinations.length) {
@@ -107,30 +102,51 @@ Deno.serve(async (req) => {
     if (jobError || !eligible) return json(422, { error: "This vacancy is no longer accepting applications. You can submit a general candidate profile instead." });
   }
 
+  const { data: reservation, error: reservationError } = await db.rpc("reserve_candidate_application_submission", {
+    p_email: email,
+    p_idempotency_key: idempotencyKey,
+  });
+  if (reservationError) return json(503, { error: "Application service is temporarily unavailable. Please retry with the same form." });
+  if (reservation?.rate_limited) return json(429, { error: "We have received several applications from this email recently. Please wait before submitting again." });
+  if (reservation?.in_progress) return json(409, { error: "This application is already being processed. Please wait briefly and retry this same submission." });
+  if (reservation?.duplicate && reservation?.ok) return json(200, { ok: true, duplicate: true, message: "Your application has already been received." });
+  if (!reservation?.ok || !reservation?.reserved) return json(503, { error: "We could not reserve this application. Please retry." });
+
   const safeName = crypto.randomUUID() + "." + extension;
-  const path = new Date().toISOString().slice(0, 10) + "/" + safeName;
-  const { error: uploadError } = await db.storage.from("candidate-cvs").upload(path, cv, {
+  const storagePath = new Date().toISOString().slice(0, 10) + "/" + safeName;
+  const { error: uploadError } = await db.storage.from("candidate-cvs").upload(storagePath, cv, {
     contentType: cv.type,
     upsert: false,
   });
-  if (uploadError) return json(503, { error: "We could not securely store your CV. Please try again later." });
+  if (uploadError) {
+    await db.rpc("release_candidate_application_submission", { p_email: email, p_idempotency_key: idempotencyKey });
+    return json(503, { error: "We could not securely store your CV. Please try again later." });
+  }
 
-  const { error: insertError } = await db.from("candidate_applications").insert({
-    job_id: jobId || null,
-    full_name: fullName,
-    email,
-    phone,
-    country_code: countryCode,
-    city: city || null,
-    preferred_destinations: preferredDestinations,
-    experience_summary: experience,
-    skills,
-    cv_storage_path: path,
-    consent_at: new Date().toISOString(),
+  const { data: completion, error: completionError } = await db.rpc("complete_candidate_application_submission", {
+    p_email: email,
+    p_idempotency_key: idempotencyKey,
+    p_job_id: jobId || null,
+    p_full_name: fullName,
+    p_phone: phone,
+    p_country_code: countryCode,
+    p_city: city || null,
+    p_preferred_destinations: preferredDestinations,
+    p_experience_summary: experience,
+    p_skills: skills,
+    p_cv_storage_path: storagePath,
+    p_consent_at: new Date().toISOString(),
   });
-  if (insertError) {
-    await db.storage.from("candidate-cvs").remove([path]);
-    return json(503, { error: "We could not save your application. Please try again later." });
+  // A transport failure is ambiguous: preserve the CV because the transaction may have committed.
+  if (completionError) return json(503, { error: "We could not confirm the application result. Retry this same submission; do not start a new one." });
+  if (!completion?.ok) {
+    await db.storage.from("candidate-cvs").remove([storagePath]);
+    await db.rpc("release_candidate_application_submission", { p_email: email, p_idempotency_key: idempotencyKey });
+    return json(503, { error: "We could not save your application. Please try again." });
+  }
+  if (completion.duplicate) {
+    await db.storage.from("candidate-cvs").remove([storagePath]);
+    return json(200, { ok: true, duplicate: true, message: "Your application has already been received." });
   }
   return json(201, { ok: true, message: "Your application has been received by Job Grid. Our recruitment team will review your profile." });
 });
