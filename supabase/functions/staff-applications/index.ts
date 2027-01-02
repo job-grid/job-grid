@@ -53,32 +53,64 @@ Deno.serve(async (req) => {
 
   if (action === "cv") {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to access candidate CVs." });
-    const { data: application, error } = await admin.from("candidate_applications").select("cv_storage_path").eq("id", id).maybeSingle();
-    if (error || !application?.cv_storage_path) return json(404, { error: "Candidate CV not found." });
-    const { data, error: signError } = await admin.storage.from("candidate-cvs").createSignedUrl(application.cv_storage_path, 60);
-    if (signError || !data?.signedUrl) return json(503, { error: "Could not create a secure CV link." });
-    const { error: auditError } = await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_cv_accessed", entity_type: "candidate_application", entity_id: id, details: { expires_in_seconds: 60 } });
-    if (auditError) return json(503, { error: "Secure CV access could not be audited. Please try again." });
-    return json(200, { url: data.signedUrl });
+    try {
+      const { data: application, error } = await admin.from("candidate_applications").select("cv_storage_path").eq("id", id).maybeSingle();
+      if (error || !application?.cv_storage_path) return json(404, { error: "Candidate CV not found." });
+      const { data, error: signError } = await admin.storage.from("candidate-cvs").createSignedUrl(application.cv_storage_path, 60);
+      if (signError || !data?.signedUrl) return json(503, { error: "Could not create a secure CV link." });
+      const { error: auditError } = await admin.from("audit_logs").insert({
+        actor_id: userId,
+        action: "candidate_cv_accessed",
+        entity_type: "candidate_application",
+        entity_id: id,
+        details: { expires_in_seconds: 60 },
+      });
+      if (auditError) return json(503, { error: "Secure CV access could not be audited. Please try again." });
+      return json(200, { url: data.signedUrl });
+    } catch {
+      return json(503, { error: "Secure CV access could not be completed and audited. Please try again." });
+    }
   }
 
   const validStatuses = ["submitted", "under_review", "shortlisted", "matched", "referred", "interview", "placed", "rejected", "withdrawn"];
   if (action === "status") {
     const status = typeof body.status === "string" ? body.status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
-    const { error } = await admin.from("candidate_applications").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
-    if (error) return json(503, { error: "Could not update application status." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_application_status_changed", entity_type: "candidate_application", entity_id: id, details: { status } });
-    return json(200, { ok: true });
+    try {
+      const { data, error } = await admin.rpc("staff_application_audited_mutation", {
+        p_actor_id: userId,
+        p_application_id: id,
+        p_action: "status",
+        p_status: status,
+        p_note: null,
+      });
+      if (error || !data?.ok) {
+        return json(503, { error: "Could not update application status and record its audit entry." });
+      }
+      return json(200, { ok: true });
+    } catch {
+      return json(503, { error: "Could not confirm the status update. Refresh the application before retrying." });
+    }
   }
   if (action === "note") {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to add internal notes." });
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
-    const { error } = await admin.from("candidate_application_notes").insert({ application_id: id, author_id: userId, note });
-    if (error) return json(503, { error: "Could not save internal note." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_internal_note_added", entity_type: "candidate_application", entity_id: id, details: {} });
-    return json(200, { ok: true });
+    try {
+      const { data, error } = await admin.rpc("staff_application_audited_mutation", {
+        p_actor_id: userId,
+        p_application_id: id,
+        p_action: "note",
+        p_status: null,
+        p_note: note,
+      });
+      if (error || !data?.ok) {
+        return json(503, { error: "Could not save the internal note and record its audit entry." });
+      }
+      return json(200, { ok: true });
+    } catch {
+      return json(503, { error: "Could not confirm the internal note. Refresh the application before retrying." });
+    }
   }
   return json(422, { error: "Unsupported action." });
 });
