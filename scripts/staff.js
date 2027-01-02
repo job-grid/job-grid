@@ -123,7 +123,6 @@ async function loadApplications({ cursor = null, append = false } = {}) {
     if (generation !== requestGeneration) return;
     if (!append) list.innerHTML = '<p class="vacancy-empty">'+esc(e.message)+'</p>';
     summary.textContent = append ? "Could not load the next page. Please retry." : "Recruitment access is unavailable.";
-  }
   } finally {
     loadingMore = false;
     if (loadMore && !loadMore.hidden) { loadMore.disabled = false; loadMore.textContent = "Load more applications"; }
