@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS public.applicant_fee_payments (
 
 CREATE INDEX IF NOT EXISTS applicant_fee_payments_email_created_idx
   ON public.applicant_fee_payments(normalized_email, created_at DESC);
+CREATE INDEX IF NOT EXISTS applicant_fee_payments_phone_created_idx
+  ON public.applicant_fee_payments(phone_e164, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.applicant_fee_entitlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
