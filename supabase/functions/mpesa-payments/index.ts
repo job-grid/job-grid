@@ -55,13 +55,16 @@ async function accessToken(): Promise<string> {
 }
 
 function timestamp(): string {
-  const d = new Date();
-  return d.getUTCFullYear().toString()
-    + String(d.getUTCMonth() + 1).padStart(2, "0")
-    + String(d.getUTCDate()).padStart(2, "0")
-    + String(d.getUTCHours()).padStart(2, "0")
-    + String(d.getUTCMinutes()).padStart(2, "0")
-    + String(d.getUTCSeconds()).padStart(2, "0");
+  // Daraja STK Push timestamps use East Africa Time (UTC+03:00).
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value || "";
+  return value("year") + value("month") + value("day")
+    + value("hour") + value("minute") + value("second");
 }
 
 async function queryStkStatus(token: string, checkoutRequestId: string) {
