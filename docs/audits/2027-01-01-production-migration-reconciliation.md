@@ -113,3 +113,32 @@ The repository's GitHub Actions artifacts and historical workflow runs were insp
 **Finding:** the connected GitHub repository does not currently expose an Actions artifact, release bundle, or branch copy that recovers the missing SQL. The available historical CI artifacts are security-scan outputs and are not a database backup or source of migration DDL.
 
 **Next recovery source:** the missing file must be sought outside the currently accessible GitHub repository artifacts, such as a developer workspace/repository clone, an archived ZIP/tarball, a CI system outside GitHub Actions, or a saved Supabase CLI migrations directory. If none exists, the safe fallback is to document that the original source is unrecoverable and prepare a separately reviewed, evidence-based replacement only after capturing the exact live `audit_logs` schema, constraints, indexes, triggers, policies, grants, and relevant function definitions. This fallback must not rewrite the existing production ledger or be applied to production without explicit authorization.
+
+
+## Follow-up live audit-log inspection — 2 January 2027
+
+A read-only catalog inspection was performed against the live production `public.audit_logs` table. It captured columns, constraints, indexes, triggers, RLS flags, policies, grants, and public functions whose definitions reference the table.
+
+### Live table definition evidence
+
+- Columns: `id uuid primary key default gen_random_uuid()`; nullable `actor_id uuid`; required `action text`; required `entity_type text`; nullable `entity_id text`; required `details jsonb default '{}'`; required `created_at timestamptz default now()`.
+- Constraints: primary key on `id`; `actor_id` references `auth.users(id)` with `ON DELETE SET NULL`; action and entity type are trimmed-length checked (2–120); details must be a JSON object.
+- Indexes: primary key; `(entity_type, entity_id, created_at DESC)`; and `(actor_id, created_at DESC)`.
+- RLS is enabled; FORCE RLS is not enabled.
+- No policies were returned for `public.audit_logs`.
+- No non-internal triggers were returned.
+- The inspected table grants show `service_role` has INSERT, SELECT, UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER; `postgres` has the corresponding owner/admin privileges. No table grants to `anon` or `authenticated` were returned.
+
+### Code-path evidence and implications
+
+The repository migration `20261016150000_add_private_candidate_applications.sql` creates the private candidate application and notes tables, enables RLS on those two tables, and revokes public/anon/authenticated access. It does **not** create `audit_logs`. This supports treating production ledger entry `20261016151919_add_candidate_staff_access_audit` as a separate schema change whose source remains missing; it does not prove the exact original DDL.
+
+The deployed production `staff-applications` Edge Function uses the service-role client and writes audit events for candidate CV access, status changes, and internal notes. The current repository version has the same pattern. CV-access audit insertion is checked and causes the request to fail closed if audit insertion fails. In contrast, status-change and internal-note audit insert results are not checked; those API paths can return success even if the audit insert fails. This is a code-path reliability gap, separate from the missing migration-source question.
+
+The inspected live database functions `staff_job_submission_review`, `staff_vacancy_transition`, and `staff_vacancy_save_draft` also insert audit rows inside their database function transactions. Their presence demonstrates that audit logging is used by multiple staff workflows, but does not establish which migration created the table.
+
+### Conclusion and safe next step
+
+The live table's structure and access pattern are consistent with a restricted, service-role-mediated audit log. No public-facing RLS policy or trigger-based audit mechanism was found. The evidence does not recover the missing migration's exact SQL, nor establish whether the original migration also created additional objects not currently visible in the inspected table definition.
+
+Do not create a replacement migration or change production grants/policies from this evidence alone. Keep the original migration ledger entry intact. The next safe engineering task is to address the unchecked audit-insert results in the staff application status and note paths through a separately reviewed code change, while retaining the existing least-privilege service-role access model. Any schema replacement still requires source recovery or an explicit reviewed baseline-to-replacement plan and disposable-database validation.
