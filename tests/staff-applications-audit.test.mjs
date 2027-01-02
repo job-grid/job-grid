@@ -9,23 +9,23 @@ const source = await readFile(
 );
 
 test("status and note routes both use the audited mutation helper", () => {
-  assert.match(source, /action === "status"[\\s\\S]*?runAuditedMutation/);
-  assert.match(source, /action === "note"[\\s\\S]*?runAuditedMutation/);
+  assert.match(source, /action === "status"[\s\S]*?runAuditedMutation/);
+  assert.match(source, /action === "note"[\s\S]*?runAuditedMutation/);
 });
 
 test("status route verifies a matching application row before auditing", () => {
   const statusRoute = source.split('if (action === "status") {')[1]?.split('if (action === "note") {')[0] ?? "";
-  assert.match(statusRoute, /\\.select\\("id"\\)/);
-  assert.match(statusRoute, /\\.maybeSingle\\(\\)/);
-  assert.match(statusRoute, /!data \\? new Error\\("Application not found\\."/);
+  assert.match(statusRoute, /\.select\("id"\)/);
+  assert.match(statusRoute, /\.maybeSingle\(\)/);
+  assert.match(statusRoute, /!data \? new Error\("Application not found\."/);
 });
 
 test("note route verifies the inserted note before writing its audit record", () => {
   const noteRoute = source.split('if (action === "note") {')[1] ?? "";
-  assert.match(noteRoute, /\\.insert\\(\\{ application_id: id, author_id: userId, note \\}\\)/);
-  assert.match(noteRoute, /\\.select\\("id"\\)/);
-  assert.match(noteRoute, /\\.maybeSingle\\(\\)/);
-  assert.match(noteRoute, /!data \\? new Error\\("Application note was not created\\."/);
+  assert.match(noteRoute, /\.insert\(\{ application_id: id, author_id: userId, note \}\)/);
+  assert.match(noteRoute, /\.select\("id"\)/);
+  assert.match(noteRoute, /\.maybeSingle\(\)/);
+  assert.match(noteRoute, /!data \? new Error\("Application note was not created\."/);
 });
 
 test("successful mutation is followed by audit write and succeeds", async () => {
