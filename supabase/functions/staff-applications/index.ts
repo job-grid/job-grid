@@ -75,7 +75,9 @@ Deno.serve(async (req) => {
   const validStatuses = ["submitted", "under_review", "shortlisted", "matched", "referred", "interview", "placed", "rejected", "withdrawn"];
   if (action === "status") {
     const status = typeof body.status === "string" ? body.status : "";
+    const expectedStatus = typeof body.expected_status === "string" ? body.expected_status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
+    if (!validStatuses.includes(expectedStatus)) return json(422, { error: "Refresh the application before changing its status." });
     try {
       const { data, error } = await admin.rpc("staff_application_audited_mutation", {
         p_actor_id: userId,
@@ -83,10 +85,19 @@ Deno.serve(async (req) => {
         p_action: "status",
         p_status: status,
         p_note: null,
+        p_expected_status: expectedStatus,
       });
-      if (error || !data?.ok) {
+      if (error) {
         return json(503, { error: "Could not update application status and record its audit entry." });
       }
+      if (data?.conflict) {
+        return json(409, {
+          error: "This application was updated by another staff member. Refresh before making another change.",
+          conflict: true,
+          current_status: data.current_status,
+        });
+      }
+      if (!data?.ok) return json(503, { error: "Could not confirm the application status update." });
       return json(200, { ok: true });
     } catch {
       return json(503, { error: "Could not confirm the status update. Refresh the application before retrying." });
