@@ -30,4 +30,4 @@ The same Edge Function receives Daraja callbacks. The callback is correlated to 
 6. Do not deploy the function or apply the migration to production without explicit approval.
 
 ## Known scope boundary
-The first entitlement key is normalized email. It prevents repeat charges for that email, but it is not a legally verified person identity. Before broad public release, link entitlement to a verified applicant identity (for example, verified national/passport ID plus phone) and define a controlled account-recovery process. Do not treat an email-only match as proof that two applications belong to the same person.
+The entitlement is unique by normalized email and is additionally checked against the same normalized Kenyan M-Pesa phone at payment-status and application-submission time. This prevents ordinary duplicate charges but is not a legally verified person identity. Before broad public release, link entitlement to a verified applicant identity (for example, verified national/passport ID plus phone) and define a controlled account-recovery process. Do not treat an email-only match as proof that two applications belong to the same person.
