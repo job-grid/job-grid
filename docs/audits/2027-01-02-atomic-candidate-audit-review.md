@@ -4,7 +4,7 @@ Date: 2027-01-02
 
 ## Scope
 
-This review covers PR #111 and its new `public.staff_application_audited_mutation` RPC. All production inspection was read-only. The recovered migration was committed to GitHub only; it was not applied to production.
+This review covers PR #111 and its new `public.staff_application_audited_mutation` RPC. All production inspection was read-only. The original production migration DDL was recovered and archived in GitHub; it was not applied to production.
 
 ## Verified production schema
 
@@ -20,46 +20,52 @@ Read-only inspection of the Job-Grid production project confirmed:
 
 Status changes lock the application row with `SELECT ... FOR UPDATE` before updating it. The audit details record both `previous_status` and the new `status`. Both mutation and audit insert remain inside the same PostgreSQL transaction.
 
-## Migration provenance: original DDL recovered
+## Migration provenance and repository reconciliation
 
-The production migration ledger for project `tnrdovdhlwitjzecduxa` contains nine records. The missing migration is recorded as:
+The production migration ledger for project `tnrdovdhlwitjzecduxa` records the original table-creation migration as:
 
 - Version: `20261016151919`
 - Name: `add_candidate_staff_access_audit`
 
-The migration ledger's `supabase_migrations.schema_migrations` table includes a `statements` array. A read-only query retrieved the original recorded statement for this version. It creates:
+A read-only query of `supabase_migrations.schema_migrations.statements` recovered its original SQL. The recorded statement creates `staff_roles`, `audit_logs`, the two audit indexes, enables RLS on both tables, and revokes table privileges from PUBLIC, anon and authenticated.
 
-- `public.staff_roles` with the six allowed role values, auth-user foreign keys, and composite primary key.
-- `public.audit_logs` with actor/action/entity/details fields and JSON-object validation.
-- The two original audit indexes.
-- RLS enablement on both tables.
-- Revocation of all table privileges from PUBLIC, anon and authenticated.
+The recovered production statement is preserved as historical evidence at:
 
-The exact recorded DDL has been restored to the PR branch as:
+`docs/audits/sql/20261016151919_add_candidate_staff_access_audit.production-record.sql`
 
-`supabase/migrations/20261016151919_add_candidate_staff_access_audit.sql`
+It is deliberately outside `supabase/migrations` and is **not an executable migration**.
 
-The file retains the recorded DDL and adds only provenance comments. It has not been applied to production.
+A critical repository overlap was then found: the checked-in `20261014190000_add_verified_international_job_workflow.sql` already creates `staff_roles` and `audit_logs` with semantically equivalent columns, role constraints, indexes, RLS enablement and privilege revocations. The production migration ledger does not contain `20261014190000`; production instead records the original creation under `20261016151919`. Replaying both DDL statements in one clean migration chain would attempt to create the same tables twice.
 
-The original candidate-application PR #58 was also inspected. Its migration creates only `candidate_applications` and `candidate_application_notes`, confirming that the separately recorded migration above is the missing prerequisite.
+Therefore:
+- Keep the recovered production SQL archived for provenance.
+- Keep the existing repository migration as the clean-database source for these two relations.
+- Do not add the recovered production DDL as a second active migration.
+- Treat the production/repository timestamp and migration-content difference as migration-history drift that must remain documented; do not apply either migration to production as part of this PR.
 
-## Test and reconciliation gates
+## Clean-database certification update
 
-The isolated PR test fixture currently creates synthetic prerequisite tables. The new restored migration should now be exercised as part of the real checked-in migration chain on a disposable PostgreSQL 17 database. The existing atomic RPC certification should also be retained.
+`scripts/database-certification.sh` now applies the checked-in candidate-application migration `20261016150000_add_private_candidate_applications.sql` after the existing jobs/workflow baseline and before staff-vacancy publishing.
 
-Before merge, verify:
+It also verifies on disposable PostgreSQL that:
+- Candidate application, candidate notes, staff roles and audit tables exist.
+- RLS is enabled on all four tables.
+- anon and authenticated have no SELECT privilege on those private tables.
+- The candidate CV bucket exists, remains private and has the expected 5 MiB limit.
 
-1. The full migration chain applies cleanly from an empty disposable PostgreSQL 17 database, including the recovered migration in timestamp order.
-2. The atomic candidate-audit certification still passes.
-3. The recovered DDL is consistent with the production migration ledger and the inspected production table definitions.
-4. No migration attempts to recreate or alter existing production tables as part of this recovery.
+This exercises the actual checked-in baseline rather than applying the archived production DDL twice. The atomic RPC certification remains a separate isolated PostgreSQL test.
 
-Do not apply the recovered migration to production: those tables already exist there. Do not merge PR #111 until the updated migration-chain CI results and the remaining PR review gates are satisfactory.
+## Remaining validation gates
+
+1. Obtain a fresh CI run for the latest PR head and verify the full migration certification, candidate application checks and atomic audit certification pass.
+2. Review the complete PR diff and resolve the reported mergeability state.
+3. Keep the recovered migration archive and repository/production history difference documented.
+4. Do not apply any PR #111 migration to production or deploy the Edge Function without separate authorization.
 
 ## CI and safety
 
 - Code commit `c4596666832e106d2ab9af1749f318d2d5d37014` passed Phase 0 CI, including application validation, isolated PostgreSQL certification, atomic candidate audit certification, migration validation, repository integrity, dependency scanning and secret scanning.
 - Phase 4C tooling validation and backup executor validation for that code commit also passed.
-- The recovered migration commit is `2be371dcf9f43405261773621903c5abf8a8584b`. No CI run was returned for that commit at the time of this review.
+- The later recovery, archive and certification-script commits require a fresh CI run; no run was returned for their latest head during this review.
 - Production inspection was read-only. No production migration, Edge Function deployment, secret, Cloudflare setting or production deployment was changed.
 - PR #111 remains draft and unmerged.
