@@ -17,7 +17,7 @@ Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   if (origin && origin !== allowedOrigin) return json(403, { error: "Origin not allowed." });
   const authorization = req.headers.get("authorization") ?? "";
-  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
   if (!token) return json(401, { error: "Sign in with an authorized Job Grid staff account." });
 
   const url = Deno.env.get("SUPABASE_URL");
@@ -102,8 +102,15 @@ Deno.serve(async (req) => {
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
     const result = await runAuditedMutation({
-      mutate: () => admin.from("candidate_application_notes")
-        .insert({ application_id: id, author_id: userId, note }),
+      mutate: async () => {
+        const { data, error } = await admin.from("candidate_application_notes")
+          .insert({ application_id: id, author_id: userId, note })
+          .select("id")
+          .maybeSingle();
+        return {
+          error: error ?? (!data ? new Error("Application note was not created.") : null),
+        };
+      },
       writeAudit: () => admin.from("audit_logs").insert({
         actor_id: userId,
         action: "candidate_internal_note_added",
