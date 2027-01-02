@@ -1,13 +1,16 @@
 -- PR ONLY: do not apply to production until separately approved.
 -- Atomic staff candidate-application mutations and audit writes.
--- The mutation and audit insert execute in one PostgreSQL transaction.
+-- Status changes use compare-and-set under a row lock to reject stale staff screens.
 
-CREATE OR REPLACE FUNCTION public.staff_application_audited_mutation(
+DROP FUNCTION IF EXISTS public.staff_application_audited_mutation(uuid, uuid, text, text, text);
+
+CREATE FUNCTION public.staff_application_audited_mutation(
   p_actor_id uuid,
   p_application_id uuid,
   p_action text,
   p_status text DEFAULT NULL,
-  p_note text DEFAULT NULL
+  p_note text DEFAULT NULL,
+  p_expected_status text DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -44,6 +47,13 @@ BEGIN
       RAISE EXCEPTION 'Invalid candidate application status'
         USING ERRCODE = '22023';
     END IF;
+    IF p_expected_status IS NULL OR p_expected_status NOT IN (
+      'submitted', 'under_review', 'shortlisted', 'matched',
+      'referred', 'interview', 'placed', 'rejected', 'withdrawn'
+    ) THEN
+      RAISE EXCEPTION 'Expected current status is required'
+        USING ERRCODE = '22023';
+    END IF;
 
     SELECT ca.status
       INTO v_previous_status
@@ -54,6 +64,14 @@ BEGIN
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Candidate application was not found'
         USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_previous_status IS DISTINCT FROM p_expected_status THEN
+      RETURN jsonb_build_object(
+        'ok', false,
+        'conflict', true,
+        'current_status', v_previous_status
+      );
     END IF;
 
     UPDATE public.candidate_applications
@@ -110,10 +128,10 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text)
+REVOKE ALL ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text, text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text)
+GRANT EXECUTE ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text, text)
   TO service_role;
 
-COMMENT ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text)
-  IS 'Atomically performs an authorized staff candidate-application status or internal-note mutation with its audit record.';
+COMMENT ON FUNCTION public.staff_application_audited_mutation(uuid, uuid, text, text, text, text)
+  IS 'Atomically performs an authorized staff candidate-application status or internal-note mutation with its audit record; status changes require expected-current-status compare-and-set.';
