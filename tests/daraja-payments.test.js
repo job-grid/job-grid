@@ -10,6 +10,8 @@ const docs = await readFile(new URL("../docs/payments/daraja-applicant-fee.md", 
 test("applicant fee is fixed at KSh 3,500 in database and server", () => {
   assert.match(migration, /amount_kes integer NOT NULL DEFAULT 3500 CHECK \(amount_kes = 3500\)/);
   assert.match(handler, /Amount: 3500/);
+  assert.match(handler, /timeZone: "Africa\\/Nairobi"/);
+  assert.match(handler, /recentAttempts/);
   assert.match(handler, /p_amount_kes: 3500/);
   assert.doesNotMatch(handler, /body\.amount/);
 });
