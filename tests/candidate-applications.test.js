@@ -91,4 +91,8 @@ test("staff application listing uses bounded stable keyset pagination", () => {
   assert.match(staff, /next_cursor: nextCursor/);
   assert.match(staff, /cv_storage_path, \.\.\.application/);
   assert.match(staff, /Cache-Control": "no-store"/);
+  const dashboard = await readFile(new URL("../scripts/staff.js", import.meta.url), "utf8");
+  assert.match(dashboard, /staff-load-more/);
+  assert.match(dashboard, /loadApplications\(\{ cursor: nextCursor, append: true \}\)/);
+  assert.match(dashboard, /insertAdjacentHTML\("beforeend", markup\)/);
 });
