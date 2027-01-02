@@ -19,7 +19,7 @@ const decodeCursor = (value: string) => {
     const parsed = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")));
     if (!parsed || typeof parsed.submitted_at !== "string" || typeof parsed.id !== "string") return null;
     const time = Date.parse(parsed.submitted_at);
-    if (!Number.isFinite(time) || new Date(time).toISOString() !== parsed.submitted_at || !UUID_RE.test(parsed.id)) return null;
+    if (!Number.isFinite(time) || parsed.submitted_at.length > 40 || !/^\\d{4}-\\d{2}-\\d{2}T/.test(parsed.submitted_at) || !UUID_RE.test(parsed.id)) return null;
     return { submitted_at: parsed.submitted_at, id: parsed.id };
   } catch { return null; }
 };
