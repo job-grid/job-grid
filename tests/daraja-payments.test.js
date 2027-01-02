@@ -46,6 +46,12 @@ test("payment initiation uses server-owned Daraja credentials and fixed callback
   assert.doesNotMatch(handler, /console\.(log|error)\(.*(secret|passkey|consumer)/i);
 });
 
+test("payment idempotency keys cannot be reused across applicant identities", () => {
+  assert.match(handler, /existing\.normalized_email !== email \|\| existing\.phone_e164 !== phone/);
+  assert.match(handler, /payment request belongs to different applicant details/);
+  assert.match(handler, /existingError/);
+});
+
 test("email entitlement is unique and can be reused across applications", () => {
   assert.match(migration, /normalized_email text NOT NULL UNIQUE/);
   assert.match(handler, /applicant_fee_entitlements/);
