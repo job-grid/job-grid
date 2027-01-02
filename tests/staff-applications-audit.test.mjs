@@ -27,6 +27,9 @@ test("status changes use the atomic database mutation RPC", () => {
   assert.match(statusRoute, /p_actor_id: userId/);
   assert.match(statusRoute, /p_application_id: id/);
   assert.match(statusRoute, /p_action: "status"/);
+  assert.match(statusRoute, /p_expected_status: expectedStatus/);
+  assert.match(statusRoute, /return json\(409,/);
+  assert.match(statusRoute, /conflict: true/);
   assert.doesNotMatch(statusRoute, /\.update\(/);
   assert.doesNotMatch(statusRoute, /from\("audit_logs"\)/);
 });
@@ -43,6 +46,14 @@ test("internal notes use the atomic database mutation RPC", () => {
 test("status and note RPC failures return controlled errors", () => {
   const statusRoute = source.split('if (action === "status") {')[1]?.split('if (action === "note") {')[0] ?? "";
   const noteRoute = source.split('if (action === "note") {')[1]?.split('return json(422, { error: "Unsupported action." })')[0] ?? "";
-  assert.match(statusRoute, /if \(error \|\| !data\?\.ok\)/);
+  assert.match(statusRoute, /if \(error\)/);
+  assert.match(statusRoute, /if \(!data\?\.ok\)/);
   assert.match(noteRoute, /if \(error \|\| !data\?\.ok\)/);
+});
+
+test("staff status updates require the status originally displayed by the UI", async () => {
+  const ui = await readFile(new URL("../scripts/staff.js", import.meta.url), "utf8");
+  assert.match(ui, /data-status="\$\{esc\(app\.status\)\}"/);
+  assert.match(ui, /expected_status:expectedStatus/);
+  assert.match(ui, /card\.dataset\.status = nextStatus/);
 });
