@@ -3,13 +3,13 @@
 
 DO $$
 BEGIN
-  IF has_function_privilege('anon', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text)', 'EXECUTE') THEN
+  IF has_function_privilege('anon', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'anon must not execute the staff application mutation RPC';
   END IF;
-  IF has_function_privilege('authenticated', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text)', 'EXECUTE') THEN
+  IF has_function_privilege('authenticated', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'authenticated must not execute the staff application mutation RPC';
   END IF;
-  IF NOT has_function_privilege('service_role', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text)', 'EXECUTE') THEN
+  IF NOT has_function_privilege('service_role', 'public.staff_application_audited_mutation(uuid,uuid,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'service_role must execute the staff application mutation RPC';
   END IF;
 END
@@ -41,7 +41,7 @@ BEGIN
     PERFORM public.staff_application_audited_mutation(
       '11111111-1111-4111-8111-111111111111',
       'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      'status', 'shortlisted', NULL
+      'status', 'shortlisted', NULL, 'submitted'
     );
     RAISE EXCEPTION 'expected status audit failure did not occur';
   EXCEPTION WHEN OTHERS THEN
@@ -79,6 +79,32 @@ BEGIN
   END IF;
 END
 $$;
+
+
+-- A stale staff screen must be rejected without mutation or audit insertion.
+DO $
+DECLARE
+  v_result jsonb;
+BEGIN
+  v_result := public.staff_application_audited_mutation(
+    '11111111-1111-4111-8111-111111111111',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'status', 'rejected', NULL, 'submitted'
+  );
+  IF coalesce((v_result->>'conflict')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'stale status update did not return a conflict';
+  END IF;
+  IF v_result->>'current_status' <> 'shortlisted' THEN
+    RAISE EXCEPTION 'stale status conflict did not return the current status';
+  END IF;
+  IF (SELECT status FROM public.candidate_applications WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') <> 'shortlisted' THEN
+    RAISE EXCEPTION 'stale status update changed the application';
+  END IF;
+  IF (SELECT count(*) FROM public.audit_logs WHERE action = 'candidate_application_status_changed') <> 1 THEN
+    RAISE EXCEPTION 'stale status update unexpectedly wrote an audit row';
+  END IF;
+END
+$;
 
 -- A failed note audit must roll back the note insert.
 SELECT set_config('test.fail_audit_action', 'candidate_internal_note_added', false);
@@ -125,7 +151,7 @@ BEGIN
     PERFORM public.staff_application_audited_mutation(
       '33333333-3333-4333-8333-333333333333',
       'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      'status', 'rejected', NULL
+      'status', 'rejected', NULL, 'submitted'
     );
     RAISE EXCEPTION 'unauthorized staff mutation unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN
