@@ -8,7 +8,7 @@
 
 ## Required Supabase Edge Function secrets
 Configure these in the Supabase project's Edge Function secrets store. Do not commit them or paste them into GitHub issues/chat:
-- MPESA_ENVIRONMENT: `sandbox` or `production`
+- MPESA_ENVIRONMENT: `production` (live Safaricom Daraja API only; sandbox is intentionally disabled)
 - MPESA_CONSUMER_KEY
 - MPESA_CONSUMER_SECRET
 - MPESA_SHORTCODE
@@ -21,11 +21,14 @@ Configure these in the Supabase project's Edge Function secrets store. Do not co
 ## Callback routing
 The same Edge Function receives Daraja callbacks. The callback is correlated to a previously created checkout request, checked against expected amount and phone, then verified using Daraja STK Query before settlement. Unknown or mismatched callbacks do not grant access.
 
+## Live API requirement
+Job-Grid must use Safaricom's production endpoint (`https://api.safaricom.co.ke`). The Edge Function rejects any environment value other than `production`; it must never silently fall back to sandbox. Live STK Push requests can debit real customer wallets, so only send a prompt after the applicant explicitly initiates payment and the production configuration has been reviewed.
+
 ## Important deployment gates
 1. Confirm the shortcode is a Paybill and that the Daraja app has Lipa na M-Pesa Online (STK Push) enabled.
 2. Set secrets through Supabase secret management; do not put values in source control.
 3. Register the exact callback URL with the Daraja request payload.
-4. Test in sandbox with success, cancellation, wrong amount/phone, duplicate callback, timeout and retry cases.
+4. Validate live Daraja configuration with controlled, explicitly authorized low-risk production checks; do not send test prompts to real applicants. Exercise success, cancellation, wrong amount/phone, duplicate callback, timeout and retry behavior using isolated automated tests and mocked Daraja responses.
 5. Validate the SQL migration on disposable PostgreSQL and review production migration history before applying anything.
 6. Do not deploy the function or apply the migration to production without explicit approval.
 
