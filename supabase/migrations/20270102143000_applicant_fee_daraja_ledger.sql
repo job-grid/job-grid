@@ -27,6 +27,9 @@ CREATE INDEX IF NOT EXISTS applicant_fee_payments_email_created_idx
   ON public.applicant_fee_payments(normalized_email, created_at DESC);
 CREATE INDEX IF NOT EXISTS applicant_fee_payments_phone_created_idx
   ON public.applicant_fee_payments(phone_e164, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS applicant_fee_payments_one_open_per_email_idx
+  ON public.applicant_fee_payments(normalized_email)
+  WHERE status IN ('initiated','callback_received');
 
 CREATE TABLE IF NOT EXISTS public.applicant_fee_entitlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
