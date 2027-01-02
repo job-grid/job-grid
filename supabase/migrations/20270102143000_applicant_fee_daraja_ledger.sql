@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS public.applicant_fee_entitlements (
   granted_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.candidate_applications
+  ADD COLUMN IF NOT EXISTS applicant_fee_payment_id uuid
+  REFERENCES public.applicant_fee_payments(id) ON DELETE RESTRICT;
+
 ALTER TABLE public.applicant_fee_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.applicant_fee_entitlements ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.applicant_fee_payments FROM PUBLIC, anon, authenticated;
