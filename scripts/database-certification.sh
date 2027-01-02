@@ -53,6 +53,8 @@ psqlx -q -f supabase/migrations/20261016150000_add_private_candidate_application
 
 echo "== Apply transactional candidate submission guard in isolation =="
 psqlx -q -f supabase/migrations/20270102130000_transactional_candidate_submission_guard.sql
+psqlx -q -f supabase/migrations/20270102143000_applicant_fee_daraja_ledger.sql
+psqlx -q -f tests/applicant-fee-daraja-certification.sql
 psqlx -q -f tests/candidate-submission-guard-certification.sql
 
 echo "== Verify private candidate, staff-role and audit schema prerequisites =="
