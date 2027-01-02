@@ -66,6 +66,10 @@ BEGIN
     pg_catalog.hashtextextended('candidate-submission-email:' || v_email, 0)
   );
 
+  -- Idempotency records are retained for 24 hours, after which a key may be reused.
+  DELETE FROM public.candidate_submission_attempts
+   WHERE created_at <= now() - interval '24 hours';
+
   SELECT * INTO v_attempt
     FROM public.candidate_submission_attempts
    WHERE idempotency_key = p_idempotency_key
