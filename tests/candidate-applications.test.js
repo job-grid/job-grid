@@ -80,3 +80,15 @@ test("static build includes the application and restricted staff pages", () => {
   assert.match(build, /"apply\.js"/);
   assert.match(build, /"staff\.js"/);
 });
+
+test("staff application listing uses bounded stable keyset pagination", () => {
+  assert.match(staff, /const PAGE_SIZE = 25/);
+  assert.match(staff, /\.order\("submitted_at", \{ ascending: false \}\)\.order\("id", \{ ascending: false \}\)/);
+  assert.match(staff, /\.limit\(PAGE_SIZE \+ 1\)/);
+  assert.match(staff, /submitted_at\.lt\./);
+  assert.match(staff, /id\.lt\./);
+  assert.match(staff, /Invalid application page cursor/);
+  assert.match(staff, /next_cursor: nextCursor/);
+  assert.match(staff, /cv_storage_path, \.\.\.application/);
+  assert.match(staff, /Cache-Control": "no-store"/);
+});
