@@ -58,7 +58,7 @@ async function loadApplications() {
     if (generation !== requestGeneration || !session) return;
     const apps = data.applications || [];
     summary.textContent = apps.length + " recent candidate applications. Access is logged; keep these records confidential.";
-    list.innerHTML = apps.length ? apps.map(app => `<article class="vacancy-card" data-application="${esc(app.id)}">
+    list.innerHTML = apps.length ? apps.map(app => `<article class="vacancy-card" data-application="${esc(app.id)}" data-status="${esc(app.status)}">
       <div class="vacancy-meta"><span class="vacancy-tag">${esc(app.status.replaceAll("_"," "))}</span><span class="vacancy-tag">Country: ${esc(app.country_code)}</span></div>
       <h2>${esc(app.full_name)}</h2><p class="vacancy-employer">${esc(app.email)} · ${esc(app.phone)}</p>
       <p><strong>Location:</strong> ${esc([app.city,app.country_code].filter(Boolean).join(", "))}</p>
@@ -85,11 +85,11 @@ async function loadApplications() {
         } catch (e) { feedback.textContent = e.message; }
       });
       card.querySelector(".save-status").addEventListener("click", async () => {
-        const expectedStatus = app.status;
+        const expectedStatus = card.dataset.status;
         const nextStatus = card.querySelector(".application-status").value;
         try {
           await staffCall("POST", {action:"status",id,status:nextStatus,expected_status:expectedStatus});
-          app.status = nextStatus;
+          card.dataset.status = nextStatus;
           feedback.textContent = "Status updated.";
         } catch (e) {
           feedback.textContent = e.message;
