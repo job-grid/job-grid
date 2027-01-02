@@ -10,6 +10,8 @@ if (form) {
   const addDestination = document.querySelector("#add-destination");
   const destinationsJson = document.querySelector("#preferred-destinations-json");
   let countries = [];
+  // Keep the same key when a request is retried after a timeout or connection loss.
+  let idempotencyKey = crypto.randomUUID();
   const params = new URLSearchParams(window.location.search);
   const selectedJob = params.get("job") || "";
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(selectedJob)) jobId.value = selectedJob;
@@ -106,6 +108,56 @@ if (form) {
 
   loadCountries();
 
+  const paymentKeyName = "job-grid-applicant-fee-idempotency";
+  const cleanEmail = (value) => String(value || "").trim().toLowerCase();
+  let paymentIdempotencyKey = sessionStorage.getItem(paymentKeyName) || "";
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function paymentRequest(payload) {
+    const response = await fetch(SUPABASE_URL + "/functions/v1/mpesa-payments", {
+      method: "POST",
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error(result.error || "M-Pesa payment service is not ready yet.");
+    return result;
+  }
+
+  async function ensureApplicantFeePaid(email, phone) {
+    const current = await paymentRequest({ action: "status", email, phone });
+    if (current.fee_paid) return true;
+
+    if (!paymentIdempotencyKey) {
+      paymentIdempotencyKey = crypto.randomUUID();
+      sessionStorage.setItem(paymentKeyName, paymentIdempotencyKey);
+    }
+    const started = await paymentRequest({
+      action: "initiate",
+      email,
+      phone,
+      idempotency_key: paymentIdempotencyKey,
+    });
+    status.textContent = started.customer_message || "Check your phone and enter your M-Pesa PIN to pay KSh 3,500.";
+    status.setAttribute("data-state", "pending");
+
+    // Wait for the server to verify the Daraja callback. Never trust a browser success screen.
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await wait(3000);
+      const check = await paymentRequest({ action: "status", email, phone });
+      if (check.fee_paid) {
+        status.textContent = "Payment verified. Submitting your application securely…";
+        return true;
+      }
+      if (check.status === "failed" || check.status === "expired") {
+        sessionStorage.removeItem(paymentKeyName);
+        paymentIdempotencyKey = "";
+        throw new Error("The M-Pesa payment was not completed. You can safely try again.");
+      }
+    }
+    throw new Error("Payment has not been confirmed yet. Do not pay again. Wait briefly, then submit again to check your payment.");
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     status.textContent = "";
@@ -132,8 +184,11 @@ if (form) {
     submit.disabled = true;
     submit.textContent = "Submitting securely…";
     try {
+      await ensureApplicantFeePaid(cleanEmail(document.querySelector("#email").value), document.querySelector("#phone").value.trim());
       const payload = new FormData(form);
       payload.set("preferred_destinations", JSON.stringify(destinations));
+      payload.set("idempotency_key", idempotencyKey);
+      payload.set("idempotency_key", idempotencyKey);
       const response = await fetch(SUPABASE_URL + "/functions/v1/submit-application", {
         method: "POST",
         headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
@@ -141,7 +196,10 @@ if (form) {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "Application service is not ready yet.");
+      sessionStorage.removeItem(paymentKeyName);
+      paymentIdempotencyKey = "";
       form.reset();
+      idempotencyKey = crypto.randomUUID();
       destinationList.replaceChildren();
       addDestinationRow();
       jobId.value = "";
@@ -152,7 +210,7 @@ if (form) {
       status.setAttribute("data-state", "error");
     } finally {
       submit.disabled = false;
-      submit.textContent = "Submit to Job Grid";
+      submit.textContent = "Pay KSh 3,500 & submit application";
     }
   });
 }
