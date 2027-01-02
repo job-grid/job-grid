@@ -147,6 +147,11 @@ if (form) {
         status.textContent = "Payment verified. Submitting your application securely…";
         return true;
       }
+      if (check.status === "failed" || check.status === "expired") {
+        sessionStorage.removeItem(paymentKeyName);
+        paymentIdempotencyKey = "";
+        throw new Error("The M-Pesa payment was not completed. You can safely try again.");
+      }
     }
     throw new Error("Payment has not been confirmed yet. Do not pay again. Wait briefly, then submit again to check your payment.");
   }
