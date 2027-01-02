@@ -68,7 +68,20 @@ Deno.serve(async (req) => {
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
     const { error } = await admin.from("candidate_applications").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
     if (error) return json(503, { error: "Could not update application status." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_application_status_changed", entity_type: "candidate_application", entity_id: id, details: { status } });
+    const { error: auditError } = await admin.from("audit_logs").insert({
+      actor_id: userId,
+      action: "candidate_application_status_changed",
+      entity_type: "candidate_application",
+      entity_id: id,
+      details: { status },
+    });
+    if (auditError) {
+      // The status update has already succeeded. Do not imply it was rolled back
+      // or encourage a retry that could repeat a staff action.
+      return json(503, {
+        error: "Application status was updated, but its audit record failed. Do not retry; contact an administrator.",
+      });
+    }
     return json(200, { ok: true });
   }
   if (action === "note") {
@@ -77,7 +90,20 @@ Deno.serve(async (req) => {
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
     const { error } = await admin.from("candidate_application_notes").insert({ application_id: id, author_id: userId, note });
     if (error) return json(503, { error: "Could not save internal note." });
-    await admin.from("audit_logs").insert({ actor_id: userId, action: "candidate_internal_note_added", entity_type: "candidate_application", entity_id: id, details: {} });
+    const { error: auditError } = await admin.from("audit_logs").insert({
+      actor_id: userId,
+      action: "candidate_internal_note_added",
+      entity_type: "candidate_application",
+      entity_id: id,
+      details: {},
+    });
+    if (auditError) {
+      // The note has already been saved. Report the audit failure without
+      // suggesting that the note was rolled back or should be submitted again.
+      return json(503, {
+        error: "Internal note was saved, but its audit record failed. Do not retry; contact an administrator.",
+      });
+    }
     return json(200, { ok: true });
   }
   return json(422, { error: "Unsupported action." });
