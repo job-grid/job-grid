@@ -221,10 +221,20 @@ Deno.serve(async (request) => {
       return json(422, { error: "Invalid payment request. Refresh and try again." });
     }
 
-    const { data: existing } = await db.from("applicant_fee_payments")
-      .select("id,status,checkout_request_id").eq("idempotency_key", idempotencyKey).maybeSingle();
-    if (existing?.checkout_request_id) {
-      return json(200, { ok: true, status: existing.status, checkout_request_id: existing.checkout_request_id });
+    const { data: existing, error: existingError } = await db.from("applicant_fee_payments")
+      .select("id,status,checkout_request_id,normalized_email,phone_e164")
+      .eq("idempotency_key", idempotencyKey).maybeSingle();
+    if (existingError) throw new Error("Payment request could not be checked. Please retry.");
+    if (existing) {
+      // An idempotency key is permanently bound to the original applicant and phone.
+      // Never reuse a checkout request for a different identity submitted from the same browser.
+      if (existing.normalized_email !== email || existing.phone_e164 !== phone) {
+        return json(409, { error: "This payment request belongs to different applicant details. Refresh the form and start a new payment request." });
+      }
+      if (existing.checkout_request_id) {
+        return json(200, { ok: true, status: existing.status, checkout_request_id: existing.checkout_request_id });
+      }
+      return json(409, { error: "This payment request is still being prepared. Wait briefly and check payment status before retrying." });
     }
 
     const { count: recentAttempts, error: rateError } = await db.from("applicant_fee_payments")
