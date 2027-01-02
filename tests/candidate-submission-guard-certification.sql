@@ -21,6 +21,7 @@ BEGIN
     'candidate-guard@example.test',
     '10000000-0000-4000-8000-000000000001',
     NULL,
+    NULL,
     'Synthetic Candidate',
     '+254700000001',
     'KE',
