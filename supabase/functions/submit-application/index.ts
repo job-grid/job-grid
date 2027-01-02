@@ -112,11 +112,11 @@ Deno.serve(async (req) => {
   if (reservation?.duplicate && reservation?.ok) return json(200, { ok: true, duplicate: true, message: "Your application has already been received." });
   if (!reservation?.ok || !reservation?.reserved) return json(503, { error: "We could not reserve this application. Please retry." });
 
-  const safeName = crypto.randomUUID() + "." + extension;
-  const storagePath = new Date().toISOString().slice(0, 10) + "/" + safeName;
+  // Stable per-attempt path: retries replace the same private object instead of orphaning duplicates.
+  const storagePath = "candidate-submissions/" + idempotencyKey + "." + extension;
   const { error: uploadError } = await db.storage.from("candidate-cvs").upload(storagePath, cv, {
     contentType: cv.type,
-    upsert: false,
+    upsert: true,
   });
   if (uploadError) {
     await db.rpc("release_candidate_application_submission", { p_email: email, p_idempotency_key: idempotencyKey });
