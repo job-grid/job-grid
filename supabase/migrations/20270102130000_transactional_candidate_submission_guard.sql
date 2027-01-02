@@ -3,6 +3,12 @@
 -- A reservation and application completion are serialized in PostgreSQL.
 BEGIN;
 
+ALTER TABLE public.candidate_applications
+  ADD COLUMN IF NOT EXISTS preferred_destinations jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.candidate_applications
+  ADD CONSTRAINT candidate_applications_preferred_destinations_array_check
+  CHECK (jsonb_typeof(preferred_destinations) = 'array');
+
 CREATE TABLE public.candidate_submission_attempts (
   idempotency_key uuid PRIMARY KEY,
   email text NOT NULL CHECK (length(btrim(email)) BETWEEN 5 AND 254),
@@ -65,7 +71,8 @@ BEGIN
   SELECT count(*) INTO v_count
     FROM public.candidate_submission_attempts
    WHERE lower(email) = v_email
-     AND created_at > now() - interval '1 hour';
+     AND created_at > now() - interval '1 hour'
+     AND (state = 'completed' OR created_at > now() - interval '15 minutes');
 
   IF v_count >= 3 THEN
     RETURN jsonb_build_object('ok', false, 'rate_limited', true);
