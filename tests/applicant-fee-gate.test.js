@@ -15,7 +15,7 @@ test("application API requires a matching verified fee entitlement before CV upl
   assert.ok(submit.includes(String.raw`/^\+254[17][0-9]{8}$/`));
   assert.ok(submit.includes("return json(402,"));
   assert.ok(submit.indexOf("applicant_fee_entitlements") < submit.indexOf('storage.from("candidate-cvs").upload'));
-  assert.match(submit, /applicant_fee_payment_id: entitlement\.payment_id/);
+  assert.match(submit, /p_applicant_fee_payment_id: entitlement\\.payment_id/);
 });
 
 test("candidate form initiates and polls server-verified M-Pesa payment", () => {
