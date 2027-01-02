@@ -85,8 +85,16 @@ async function loadApplications() {
         } catch (e) { feedback.textContent = e.message; }
       });
       card.querySelector(".save-status").addEventListener("click", async () => {
-        try { await staffCall("POST", {action:"status",id,status:card.querySelector(".application-status").value}); feedback.textContent="Status updated."; }
-        catch (e) { feedback.textContent=e.message; }
+        const expectedStatus = app.status;
+        const nextStatus = card.querySelector(".application-status").value;
+        try {
+          await staffCall("POST", {action:"status",id,status:nextStatus,expected_status:expectedStatus});
+          app.status = nextStatus;
+          feedback.textContent = "Status updated.";
+        } catch (e) {
+          feedback.textContent = e.message;
+          if (e.message.includes("updated by another staff member")) await loadApplications();
+        }
       });
       card.querySelector(".save-note").addEventListener("click", async () => {
         const note=card.querySelector(".application-note").value.trim();
