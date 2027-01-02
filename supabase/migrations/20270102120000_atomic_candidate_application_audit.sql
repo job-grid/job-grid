@@ -18,6 +18,7 @@ DECLARE
   v_roles text[];
   v_note_id uuid;
   v_application_id uuid;
+  v_previous_status text;
   v_note text;
 BEGIN
   IF p_actor_id IS NULL OR p_application_id IS NULL THEN
@@ -44,16 +45,22 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
 
-    UPDATE public.candidate_applications
-       SET status = p_status,
-           updated_at = now()
-     WHERE id = p_application_id
-     RETURNING id INTO v_application_id;
+    SELECT ca.status
+      INTO v_previous_status
+      FROM public.candidate_applications AS ca
+     WHERE ca.id = p_application_id
+     FOR UPDATE;
 
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Candidate application was not found'
         USING ERRCODE = 'P0002';
     END IF;
+
+    UPDATE public.candidate_applications
+       SET status = p_status,
+           updated_at = now()
+     WHERE id = p_application_id
+     RETURNING id INTO v_application_id;
 
     INSERT INTO public.audit_logs (
       actor_id, action, entity_type, entity_id, details
@@ -62,7 +69,7 @@ BEGIN
       'candidate_application_status_changed',
       'candidate_application',
       p_application_id::text,
-      jsonb_build_object('status', p_status)
+      jsonb_build_object('previous_status', v_previous_status, 'status', p_status)
     );
 
     RETURN jsonb_build_object('ok', true, 'action', 'status', 'application_id', v_application_id);
