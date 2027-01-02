@@ -224,7 +224,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(psql -XAtq -c 'SELECT current_database()')" = "atomic_candidate_audit"
-          test "$(psql -XAtq -c 'SELECT current_setting(''server_version_num'')::int >= 170000')" = "t"
+          test "$(psql -XAtq -c "SELECT current_setting('server_version_num')::int >= 170000")" = "t"
       - name: Build synthetic Supabase-compatible schema
         run: |
           set -euo pipefail
