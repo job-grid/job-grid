@@ -51,6 +51,10 @@ psqlx -q -f supabase/migrations/20261014190000_add_verified_international_job_wo
 echo "== Apply candidate application migration in timestamp order =="
 psqlx -q -f supabase/migrations/20261016150000_add_private_candidate_applications.sql
 
+echo "== Apply transactional candidate submission guard in isolation =="
+psqlx -q -f supabase/migrations/20270102130000_transactional_candidate_submission_guard.sql
+psqlx -q -f tests/candidate-submission-guard-certification.sql
+
 echo "== Verify private candidate, staff-role and audit schema prerequisites =="
 psqlx -X -v ON_ERROR_STOP=1 -c "
 DO \$cert\$
