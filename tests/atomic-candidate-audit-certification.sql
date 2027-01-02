@@ -82,7 +82,7 @@ $$;
 
 
 -- A stale staff screen must be rejected without mutation or audit insertion.
-DO $
+DO $$
 DECLARE
   v_result jsonb;
 BEGIN
@@ -104,7 +104,7 @@ BEGIN
     RAISE EXCEPTION 'stale status update unexpectedly wrote an audit row';
   END IF;
 END
-$;
+$$;
 
 -- A failed note audit must roll back the note insert.
 SELECT set_config('test.fail_audit_action', 'candidate_internal_note_added', false);
