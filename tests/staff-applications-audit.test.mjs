@@ -13,6 +13,13 @@ test("status and note routes both use the audited mutation helper", () => {
   assert.match(source, /action === "note"[\s\S]*?runAuditedMutation/);
 });
 
+test("status route verifies a matching application row before auditing", () => {
+  const statusRoute = source.split('if (action === "status") {')[1]?.split('if (action === "note") {')[0] ?? "";
+  assert.match(statusRoute, /\.select\("id"\)/);
+  assert.match(statusRoute, /\.maybeSingle\(\)/);
+  assert.match(statusRoute, /!data \? new Error\("Application not found\."/);
+});
+
 test("successful mutation is followed by audit write and succeeds", async () => {
   const calls = [];
   const result = await runAuditedMutation({
