@@ -187,6 +187,15 @@ Deno.serve(async (request) => {
       return json(200, { ok: true, status: existing.status, checkout_request_id: existing.checkout_request_id });
     }
 
+    const { count: recentAttempts, error: rateError } = await db.from("applicant_fee_payments")
+      .select("id", { count: "exact", head: true })
+      .eq("phone_e164", phone)
+      .gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
+    if (rateError) throw new Error("Payment service is temporarily unavailable.");
+    if ((recentAttempts ?? 0) >= 3) {
+      return json(429, { error: "Too many M-Pesa payment prompts were requested for this number. Wait before trying again." });
+    }
+
     const { data: payment, error: insertError } = await db.from("applicant_fee_payments")
       .insert({ idempotency_key: idempotencyKey, normalized_email: email, phone_e164: phone, amount_kes: 3500 })
       .select("id").single();
