@@ -1,6 +1,8 @@
 -- Disposable PostgreSQL certification for candidate submission idempotency and rate limiting.
 -- Run only after the candidate application baseline and submission guard migrations.
-DO $$
+SET ROLE service_role;
+
+DO $
 DECLARE
   v_first jsonb;
   v_retry jsonb;
@@ -54,6 +56,8 @@ BEGIN
   END IF;
 END
 $$;
+
+RESET ROLE;
 
 -- Public roles must not access the private reservation ledger or execute its RPCs.
 DO $$
