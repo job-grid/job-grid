@@ -8,6 +8,20 @@ const source = await readFile(
   "utf8",
 );
 
+test("staff authorization accepts a standard Bearer token header", () => {
+  assert.match(source, /authorization\.match\(\/\^Bearer\\s\+\(\.\+\)\$\/i\)/);
+});
+
+test("CV access fails closed when secure-link or audit operations throw", () => {
+  const cvRoute = source.split('if (action === "cv") {')[1]?.split("const validStatuses")[0] ?? "";
+  assert.match(cvRoute, /try\s*\{/);
+  assert.match(cvRoute, /createSignedUrl/);
+  assert.match(cvRoute, /from\("audit_logs"\)\.insert/);
+  assert.match(cvRoute, /catch\s*\{/);
+  assert.match(cvRoute, /Secure CV access could not be completed and audited/);
+  assert.match(cvRoute, /return json\(200, \{ url: data\.signedUrl \}\)/);
+});
+
 test("status and note routes both use the audited mutation helper", () => {
   assert.match(source, /action === "status"[\s\S]*?runAuditedMutation/);
   assert.match(source, /action === "note"[\s\S]*?runAuditedMutation/);
