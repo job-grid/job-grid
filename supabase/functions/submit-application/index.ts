@@ -9,7 +9,12 @@ const corsHeaders = {
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const clean = (value: FormDataEntryValue | null, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
-function normalizePhone(value: string): string { let phone = value.replace(/[\\s()-]/g, ""); if (phone.startsWith("0")) phone = "+254" + phone.slice(1); if (phone.startsWith("254")) phone = "+" + phone; return phone; }
+function normalizePhone(value: string): string {
+  let phone = value.replace(/[\s()-]/g, "");
+  if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
+  if (phone.startsWith("254")) phone = "+" + phone;
+  return phone;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -36,8 +41,6 @@ Deno.serve(async (req) => {
   const experience = clean(form.get("experience_summary"), 6000);
   const skills = clean(form.get("skills"), 3000);
   const jobId = clean(form.get("job_id"), 80);
-  const idempotencyKey = clean(form.get("idempotency_key"), 36);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) return json(422, { error: "Refresh the application form and try again." });
   const idempotencyKey = clean(form.get("idempotency_key"), 36);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) return json(422, { error: "Refresh the application form and try again." });
   let preferredDestinations: Array<{ country_code: string; city: string }> = [];
