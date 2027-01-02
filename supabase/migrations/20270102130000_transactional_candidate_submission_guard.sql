@@ -1,3 +1,4 @@
+-- destructive-review: phase0-controlled-test
 -- PR ONLY: transactional candidate submission reservations.
 -- Idempotency is per client-generated UUID; email is rate-limited independently.
 -- A reservation and application completion are serialized in PostgreSQL.
