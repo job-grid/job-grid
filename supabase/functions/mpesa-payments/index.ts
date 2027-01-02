@@ -151,18 +151,32 @@ Deno.serve(async (request) => {
       return json(200, { ResultCode: 0, ResultDesc: "Payment verified." });
     }
 
-    if (body.action !== "initiate") return json(400, { error: "Unsupported payment action." });
+    if (body.action !== "initiate" && body.action !== "status") return json(400, { error: "Unsupported payment action." });
     const email = normalizeEmail(body.email);
     const phone = normalizePhone(body.phone);
+
+    const { data: entitlementStatus, error: statusError } = await db.from("applicant_fee_entitlements")
+      .select("id,phone_e164,granted_at")
+      .eq("normalized_email", email)
+      .maybeSingle();
+    if (statusError) throw new Error("Payment status could not be checked.");
+    if (entitlementStatus) {
+      if (entitlementStatus.phone_e164 !== phone) {
+        return json(409, { error: "This email is already linked to a different M-Pesa number. Contact Job-Grid support to verify your identity." });
+      }
+      return json(200, { ok: true, fee_paid: true, message: "Your Job-Grid applicant fee is already paid." });
+    }
+    if (body.action === "status") {
+      const { data: latest } = await db.from("applicant_fee_payments")
+        .select("status").eq("normalized_email", email).eq("phone_e164", phone)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      return json(200, { ok: true, fee_paid: false, status: latest?.status || "unpaid" });
+    }
+
     const idempotencyKey = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
       return json(422, { error: "Invalid payment request. Refresh and try again." });
     }
-
-    const { data: entitlement, error: entitlementError } = await db.from("applicant_fee_entitlements")
-      .select("id,granted_at").eq("normalized_email", email).maybeSingle();
-    if (entitlementError) throw new Error("Payment status could not be checked.");
-    if (entitlement) return json(200, { ok: true, fee_paid: true, message: "Your Job-Grid applicant fee is already paid." });
 
     const { data: existing } = await db.from("applicant_fee_payments")
       .select("id,status,checkout_request_id").eq("idempotency_key", idempotencyKey).maybeSingle();
