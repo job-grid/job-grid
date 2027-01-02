@@ -11,6 +11,8 @@ test("application API requires a matching verified fee entitlement before CV upl
   assert.match(submit, /from\("applicant_fee_entitlements"\)/);
   assert.match(submit, /\.eq\("normalized_email", email\)/);
   assert.match(submit, /entitlement\.phone_e164 !== phoneE164/);
+  assert.ok(submit.includes(String.raw`value.replace(/[\s()-]/g, "")`));
+  assert.ok(submit.includes(String.raw`/^\+254[17][0-9]{8}$/`));
   assert.ok(submit.includes("return json(402,"));
   assert.ok(submit.indexOf("applicant_fee_entitlements") < submit.indexOf('storage.from("candidate-cvs").upload'));
   assert.match(submit, /applicant_fee_payment_id: entitlement\.payment_id/);
