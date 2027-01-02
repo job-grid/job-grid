@@ -68,8 +68,16 @@ Deno.serve(async (req) => {
     const status = typeof body.status === "string" ? body.status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
     const result = await runAuditedMutation({
-      mutate: () => admin.from("candidate_applications")
-        .update({ status, updated_at: new Date().toISOString() }).eq("id", id),
+      mutate: async () => {
+        const { data, error } = await admin.from("candidate_applications")
+          .update({ status, updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .select("id")
+          .maybeSingle();
+        return {
+          error: error ?? (!data ? new Error("Application not found.") : null),
+        };
+      },
       writeAudit: () => admin.from("audit_logs").insert({
         actor_id: userId,
         action: "candidate_application_status_changed",
