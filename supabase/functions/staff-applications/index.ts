@@ -76,33 +76,41 @@ Deno.serve(async (req) => {
   if (action === "status") {
     const status = typeof body.status === "string" ? body.status : "";
     if (!validStatuses.includes(status)) return json(422, { error: "Invalid application status." });
-    const { data, error } = await admin.rpc("staff_application_audited_mutation", {
-      p_actor_id: userId,
-      p_application_id: id,
-      p_action: "status",
-      p_status: status,
-      p_note: null,
-    });
-    if (error || !data?.ok) {
-      return json(503, { error: "Could not update application status and record its audit entry." });
+    try {
+      const { data, error } = await admin.rpc("staff_application_audited_mutation", {
+        p_actor_id: userId,
+        p_application_id: id,
+        p_action: "status",
+        p_status: status,
+        p_note: null,
+      });
+      if (error || !data?.ok) {
+        return json(503, { error: "Could not update application status and record its audit entry." });
+      }
+      return json(200, { ok: true });
+    } catch {
+      return json(503, { error: "Could not confirm the status update. Refresh the application before retrying." });
     }
-    return json(200, { ok: true });
   }
   if (action === "note") {
     if (!roles.includes("reviewer") && !roles.includes("system_admin")) return json(403, { error: "Reviewer permission is required to add internal notes." });
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length < 1 || note.length > 5000) return json(422, { error: "Internal note must be 1–5000 characters." });
-    const { data, error } = await admin.rpc("staff_application_audited_mutation", {
-      p_actor_id: userId,
-      p_application_id: id,
-      p_action: "note",
-      p_status: null,
-      p_note: note,
-    });
-    if (error || !data?.ok) {
-      return json(503, { error: "Could not save the internal note and record its audit entry." });
+    try {
+      const { data, error } = await admin.rpc("staff_application_audited_mutation", {
+        p_actor_id: userId,
+        p_application_id: id,
+        p_action: "note",
+        p_status: null,
+        p_note: note,
+      });
+      if (error || !data?.ok) {
+        return json(503, { error: "Could not save the internal note and record its audit entry." });
+      }
+      return json(200, { ok: true });
+    } catch {
+      return json(503, { error: "Could not confirm the internal note. Refresh the application before retrying." });
     }
-    return json(200, { ok: true });
   }
   return json(422, { error: "Unsupported action." });
 });
