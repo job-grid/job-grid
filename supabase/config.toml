@@ -19,3 +19,8 @@ verify_jwt = false
 # Staff review of private manual job submissions requires an authenticated staff role.
 [functions.staff-job-submissions]
 verify_jwt = true
+
+# Public Daraja callback and applicant payment initiation. The function performs
+# server-side validation and verifies successful callbacks with Daraja STK Query.
+[functions.mpesa-payments]
+verify_jwt = false
