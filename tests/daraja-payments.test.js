@@ -57,3 +57,21 @@ test("email entitlement is unique and can be reused across applications", () => 
   assert.match(handler, /applicant_fee_entitlements/);
   assert.match(handler, /fee_paid: true/);
 });
+
+test("Daraja OAuth and local configuration complete before an open payment is reserved", () => {
+  const oauth = handler.indexOf("const token = await accessToken();", handler.indexOf("const idempotencyKey"));
+  const insert = handler.indexOf('.insert({ idempotency_key: idempotencyKey', handler.indexOf("const idempotencyKey"));
+  const stk = handler.indexOf('/mpesa/stkpush/v1/processrequest');
+  assert.ok(oauth !== -1 && insert !== -1 && stk !== -1);
+  assert.ok(oauth < insert, "OAuth must succeed before inserting the open payment row");
+  assert.ok(insert < stk, "the payment row must be reserved before sending the STK request");
+  assert.match(handler, /transport failure is ambiguous/);
+  assert.match(handler, /never mark an uncertain request failed or automatically resend it/);
+});
+
+test("only a definitive Daraja rejection marks an initiated STK request failed", () => {
+  const rejection = handler.indexOf('if (!response.ok || result.ResponseCode !== "0"');
+  const failureUpdate = handler.indexOf('status: "failed"', rejection);
+  assert.ok(rejection !== -1 && failureUpdate > rejection);
+  assert.match(handler, /Payment request was started but could not be saved/);
+});
