@@ -2,7 +2,7 @@
 -- Run only after the candidate application baseline and submission guard migrations.
 SET ROLE service_role;
 
-DO $
+DO $guard$
 DECLARE
   v_first jsonb;
   v_retry jsonb;
@@ -55,7 +55,7 @@ BEGIN
     RAISE EXCEPTION 'rate-limit reservation ledger count is unexpected';
   END IF;
 END
-$$;
+$guard$;
 
 RESET ROLE;
 
