@@ -189,7 +189,7 @@ REVOKE ALL ON FUNCTION public.reserve_candidate_application_submission(text, uui
 REVOKE ALL ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.release_candidate_application_submission(text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reserve_candidate_application_submission(text, uuid) TO service_role;
-GRANT EXECUTE ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.complete_candidate_application_submission(text, uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.release_candidate_application_submission(text, uuid) TO service_role;
 
 COMMENT ON TABLE public.candidate_submission_attempts IS
